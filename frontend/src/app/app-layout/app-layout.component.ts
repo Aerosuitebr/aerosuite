@@ -540,9 +540,6 @@ import { LocaleCurrencyService } from '../core/locale/locale-currency.service';
                 </span>
               </button>
 
-              <p class="nav-list-scroll-hint" *ngIf="isSecaoExpanded(secao.id) && secao.funcionalidades.length > 8 && (!sidebarCollapsed || isCompactNav())">
-                <i class="pi pi-arrow-down" aria-hidden="true"></i> {{ secao.funcionalidades.length }} itens · role a lista para ver todos
-              </p>
               <ul
                 class="nav-flight-list"
                 [class.is-expanded]="isSecaoExpanded(secao.id)"

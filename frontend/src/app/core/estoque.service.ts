@@ -251,6 +251,27 @@ export interface EntradaEstoque {
   observacoes?: string;
 }
 
+export interface LinhaRecebimentoInvoice {
+  pn: string;
+  quantidade: number | null;
+  linhaInvoice: number | null;
+  serial: string | null;
+  localizacao: string | null;
+}
+
+export interface RevisaoRecebimentoInvoice {
+  entrada: LinhaRecebimentoInvoice;
+  itemInvoiceId: number | null;
+  linhaInvoice: number | null;
+  pendente: number | null;
+  problemas: string[];
+}
+
+export interface RecebimentoInvoice {
+  requisicaoId: string;
+  linhas: LinhaRecebimentoInvoice[];
+}
+
 export interface SaidaRegrasCustomizadas {
   validacaoExtra: boolean;
   motivoMinLength: number;
@@ -512,6 +533,15 @@ export class EstoqueService {
 
   buscarInvoice(id: number): Observable<Invoice> {
     return this.http.get<Invoice>(`${this.base}/invoices/${id}`);
+  }
+
+  revisarRecebimentoInvoice(id: number, pedido: RecebimentoInvoice) {
+    return this.http.post<RevisaoRecebimentoInvoice[]>(`${this.base}/invoices/${id}/recebimento/preview`, pedido);
+  }
+
+  receberInvoice(id: number, pedido: RecebimentoInvoice) {
+    return this.http.post<{ registradas: number; revisao: RevisaoRecebimentoInvoice[] }>(
+      `${this.base}/invoices/${id}/recebimento`, pedido);
   }
 
   criarInvoice(invoice: Invoice): Observable<Invoice> {

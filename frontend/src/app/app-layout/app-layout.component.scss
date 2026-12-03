@@ -4651,8 +4651,6 @@ $layout-compact-max: 1023px;
 .nav-section-card--tecnica_documentos { --nav-accent: #a5b4fc; }
 .nav-section-card--ajuda_comunicacao { --nav-accent: #5eead4; }
 
-// Long administrative groups must remain fully reachable in the sidebar scroll area.
-.sidebar--flight-deck .nav-flight-list.is-expanded { max-height: none; }
 .nav-section-card--administracao .nav-flight-item { animation-delay: 0ms; }
 .tenant-support-banner {
   display: flex;

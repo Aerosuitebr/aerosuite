@@ -653,6 +653,8 @@ public class EstoqueResource {
 
             ItemEstoqueDto item = service.entradaEstoque(dto, uid, unome);
             return Response.status(Response.Status.CREATED).entity(item).build();
+        } catch (WebApplicationException e) {
+            throw e;
         } catch (IllegalStateException e) {
             return Response.status(Response.Status.BAD_REQUEST)
                     .entity(Map.of("error", e.getMessage()))
@@ -671,6 +673,27 @@ public class EstoqueResource {
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
                     .entity(Map.of("error", msg))
                     .build();
+        }
+    }
+
+    @POST
+    @Path("/invoices/{id}/recebimento/preview")
+    public List<RecebimentoInvoiceDto.Revisao> revisarRecebimentoInvoice(
+            @PathParam("id") Long invoiceId, RecebimentoInvoiceDto pedido) {
+        requireAuthenticatedUserId(null);
+        return service.revisarRecebimentoInvoice(invoiceId, pedido);
+    }
+
+    @POST
+    @Path("/invoices/{id}/recebimento")
+    public Response receberInvoice(@PathParam("id") Long invoiceId, RecebimentoInvoiceDto pedido) {
+        try {
+            var resultado = service.receberInvoice(invoiceId, pedido,
+                    requireAuthenticatedUserId(null), resolveUsuarioNome(null));
+            return Response.status(resultado.registradas() == 0 ? Response.Status.CONFLICT : Response.Status.CREATED)
+                    .entity(resultado).build();
+        } catch (IllegalStateException e) {
+            return Response.status(Response.Status.BAD_REQUEST).entity(Map.of("error", e.getMessage())).build();
         }
     }
     

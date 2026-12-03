@@ -23,6 +23,7 @@ import com.aerosuite.util.PanacheMaps;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.Query;
+import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.ForbiddenException;
@@ -1204,8 +1205,27 @@ public class EstoqueService {
      */
     @Transactional
     public ItemEstoqueDto entradaEstoque(EntradaEstoqueDto dto, Long usuarioId, String usuarioNome) {
+        return registrarEntrada(dto, usuarioId, usuarioNome, null);
+    }
+
+    private ItemEstoqueDto registrarEntrada(EntradaEstoqueDto dto, Long usuarioId, String usuarioNome, String chave) {
         if (dto.fornecedorId == null) {
             throw new IllegalStateException(ApiI18nMessages.encode("estoque.error.fornecedor_origem_obrigatorio"));
+        }
+        InvoiceItem linha = null;
+        Invoice invoice = null;
+        if (dto.invoiceItemId != null) {
+            if (dto.invoiceId == null) throw new BadRequestException();
+            invoice = lockInvoiceParaEntrada(dto.invoiceId);
+            linha = InvoiceItem.find("id = ?1 and invoice.id = ?2", dto.invoiceItemId, invoice.id)
+                    .firstResult();
+            if (linha == null || !pnRecebimento(linha.partNumber).equals(pnRecebimento(dto.partNumber))) {
+                throw new BadRequestException(ApiI18nMessages.domain("estoque.error.invoice_receipt_line"));
+            }
+            BigDecimal quantidade = dto.quantidade == null ? BigDecimal.ONE : dto.quantidade;
+            if (!quantidadeRecebimentoValida(quantidade) || quantidade.compareTo(pendenteInvoice(linha)) > 0) {
+                throw new BadRequestException(ApiI18nMessages.domain("estoque.error.invoice_receipt_quantity"));
+            }
         }
         // Criar item de estoque
         ItemEstoque item = new ItemEstoque();
@@ -1246,7 +1266,7 @@ public class EstoqueService {
         
         // Vincular invoice
         if (dto.invoiceId != null) {
-            item.invoice = requireInvoiceUtilizavel(dto.invoiceId);
+            item.invoice = invoice == null ? requireInvoiceUtilizavel(dto.invoiceId) : invoice;
         }
         
         // Vincular ou criar lote (só cria lote se houver fornecedor; lote exige fornecedor_id NOT NULL)
@@ -1281,27 +1301,17 @@ public class EstoqueService {
         // Registrar movimentação de entrada
         MovimentacaoEstoque mov = MovimentacaoEstoque.criarEntrada(
             item, item.quantidade, dto.invoiceId, usuarioId, usuarioNome);
+        mov.chaveIdempotencia = chave;
         assignMovimentacaoTenant(mov, item);
         mov.persist();
         
         // Atualizar quantidade recebida no item da invoice
-        if (dto.invoiceItemId != null) {
-            InvoiceItem invItem = InvoiceItem.find("id = ?1", dto.invoiceItemId).firstResult();
-            if (invItem != null) {
-                if (invItem.invoice != null) {
-                    assertInvoiceUtilizavel(invItem.invoice);
-                } else if (invItem.invoiceId != null) {
-                    assertInvoiceUtilizavel(requireInvoice(invItem.invoiceId));
-                }
-                invItem.quantidadeRecebida = invItem.quantidadeRecebida.add(item.quantidade);
-                invItem.quantidadePendente = invItem.quantidade.subtract(invItem.quantidadeRecebida);
-                if (invItem.quantidadeRecebida.compareTo(invItem.quantidade) >= 0) {
-                    invItem.status = InvoiceItem.StatusItem.COMPLETO;
-                } else {
-                    invItem.status = InvoiceItem.StatusItem.PARCIAL;
-                }
-                InvoiceItem.persist(invItem);
-            }
+        if (linha != null) {
+            linha.quantidadeRecebida = Objects.requireNonNullElse(linha.quantidadeRecebida, BigDecimal.ZERO)
+                    .add(item.quantidade);
+            linha.quantidadePendente = pendenteInvoice(linha);
+            linha.status = linha.quantidadePendente.signum() == 0
+                    ? InvoiceItem.StatusItem.COMPLETO : InvoiceItem.StatusItem.PARCIAL;
         }
 
         if (item.lote != null) {
@@ -1309,6 +1319,126 @@ public class EstoqueService {
         }
         
         return toItemEstoqueDtoCompleto(item);
+    }
+
+    public List<RecebimentoInvoiceDto.Revisao> revisarRecebimentoInvoice(Long invoiceId, RecebimentoInvoiceDto pedido) {
+        requireInvoiceUtilizavel(invoiceId);
+        return revisarLinhasRecebimento(invoiceId, pedido, linhasInvoiceParaRecebimento(invoiceId));
+    }
+
+    @Transactional
+    public RecebimentoInvoiceDto.Resultado receberInvoice(Long invoiceId, RecebimentoInvoiceDto pedido,
+                                                         Long usuarioId, String usuarioNome) {
+        validarPedidoRecebimento(pedido);
+        Invoice invoice = lockInvoiceParaEntrada(invoiceId);
+        String prefixo = "ENTRADA-INVOICE:" + invoiceId + ":" + pedido.requisicaoId() + ":";
+        long registradas = MovimentacaoEstoque.count("chaveIdempotencia like ?1", prefixo + "%");
+        if (registradas > 0) return new RecebimentoInvoiceDto.Resultado((int) registradas, List.of());
+        Map<Long, InvoiceItem> itens = linhasInvoiceParaRecebimento(invoiceId);
+        List<RecebimentoInvoiceDto.Revisao> revisao = revisarLinhasRecebimento(invoiceId, pedido, itens);
+        if (revisao.stream().anyMatch(linha -> !linha.problemas().isEmpty())) {
+            return new RecebimentoInvoiceDto.Resultado(0, revisao);
+        }
+        for (int i = 0; i < revisao.size(); i++) {
+            var linha = revisao.get(i);
+            InvoiceItem origem = itens.get(linha.itemInvoiceId());
+            EntradaEstoqueDto entrada = new EntradaEstoqueDto();
+            entrada.invoiceId = invoice.id;
+            entrada.invoiceItemId = origem.id;
+            entrada.fornecedorId = invoice.fornecedorId;
+            entrada.partNumber = origem.partNumber;
+            entrada.descricao = origem.descricao;
+            entrada.unidade = origem.unidade;
+            entrada.quantidade = linha.entrada().quantidade();
+            entrada.serialNumber = linha.entrada().serial();
+            entrada.localizacao = linha.entrada().localizacao();
+            if ("USD".equalsIgnoreCase(invoice.moeda)) entrada.valorUnitarioUsd = origem.valorUnitario;
+            if ("BRL".equalsIgnoreCase(invoice.moeda)) entrada.valorUnitarioBrl = origem.valorUnitario;
+            registrarEntrada(entrada, usuarioId, usuarioNome, prefixo + i);
+        }
+        return new RecebimentoInvoiceDto.Resultado(revisao.size(), List.of());
+    }
+
+    private Invoice lockInvoiceParaEntrada(Long invoiceId) {
+        Invoice invoice = Invoice.<Invoice>find("id = ?1", invoiceId)
+                .withLock(LockModeType.PESSIMISTIC_WRITE).firstResult();
+        if (invoice == null) throw new NotFoundException();
+        assertInvoiceUtilizavel(invoice);
+        return invoice;
+    }
+
+    private static Map<Long, InvoiceItem> linhasInvoiceParaRecebimento(Long invoiceId) {
+        List<InvoiceItem> itens = InvoiceItem.list("invoice.id = ?1", invoiceId);
+        return itens.stream().collect(Collectors.toMap(item -> item.id, item -> item));
+    }
+
+    private List<RecebimentoInvoiceDto.Revisao> revisarLinhasRecebimento(
+            Long invoiceId, RecebimentoInvoiceDto pedido, Map<Long, InvoiceItem> itens) {
+        validarPedidoRecebimento(pedido);
+        Map<String, List<InvoiceItem>> porPn = itens.values().stream()
+                .collect(Collectors.groupingBy(linha -> pnRecebimento(linha.partNumber)));
+        Map<Long, BigDecimal> totais = new HashMap<>();
+        Set<List<String>> seriais = new HashSet<>();
+        List<RecebimentoInvoiceDto.Revisao> revisao = new ArrayList<>();
+        for (var entrada : pedido.linhas()) {
+            var normalizada = new RecebimentoInvoiceDto.Linha(
+                    textoRecebimento(entrada.pn()), entrada.quantidade(), entrada.linhaInvoice(),
+                    textoRecebimento(entrada.serial()), textoRecebimento(entrada.localizacao()));
+            String pn = pnRecebimento(normalizada.pn());
+            List<String> problemas = new ArrayList<>();
+            List<InvoiceItem> candidatas = porPn.getOrDefault(pn, List.of()).stream()
+                    .filter(item -> entrada.linhaInvoice() == null || entrada.linhaInvoice().equals(item.linha))
+                    .toList();
+            InvoiceItem item = candidatas.size() == 1 ? candidatas.getFirst() : null;
+            if (item == null) problemas.add(candidatas.isEmpty() ? "pnNotFound" : "ambiguous");
+            if (!quantidadeRecebimentoValida(entrada.quantidade())) problemas.add("quantity");
+            if (normalizada.serial() != null) {
+                if (normalizada.serial().length() > 100
+                        || entrada.quantidade() == null || entrada.quantidade().compareTo(BigDecimal.ONE) != 0) {
+                    problemas.add("serial");
+                } else if (!seriais.add(List.of(pn, pnRecebimento(normalizada.serial())))) {
+                    problemas.add("serialDuplicate");
+                } else if (ItemEstoque.count("invoice.id = ?1 and lower(trim(partNumber)) = ?2 and lower(trim(serialNumber)) = ?3",
+                        invoiceId, pn, pnRecebimento(normalizada.serial())) > 0) {
+                    problemas.add("serialDuplicate");
+                }
+            }
+            if (normalizada.localizacao() != null && normalizada.localizacao().length() > 100) problemas.add("location");
+            if (item != null && quantidadeRecebimentoValida(entrada.quantidade())) {
+                totais.merge(item.id, entrada.quantidade(), BigDecimal::add);
+            }
+            revisao.add(new RecebimentoInvoiceDto.Revisao(normalizada, item == null ? null : item.id,
+                    item == null ? null : item.linha, item == null ? null : pendenteInvoice(item), problemas));
+        }
+        for (var linha : revisao) {
+            BigDecimal total = totais.get(linha.itemInvoiceId());
+            if (total != null && total.compareTo(linha.pendente()) > 0) linha.problemas().add("excess");
+        }
+        return revisao;
+    }
+
+    private static void validarPedidoRecebimento(RecebimentoInvoiceDto pedido) {
+        if (pedido == null || pedido.requisicaoId() == null || pedido.linhas() == null
+                || pedido.linhas().isEmpty() || pedido.linhas().size() > 200
+                || pedido.linhas().stream().anyMatch(Objects::isNull)) throw new BadRequestException();
+    }
+
+    private static String textoRecebimento(String texto) {
+        return texto == null || texto.isBlank() ? null : texto.strip();
+    }
+
+    private static String pnRecebimento(String pn) {
+        return pn == null ? "" : pn.strip().toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean quantidadeRecebimentoValida(BigDecimal quantidade) {
+        return quantidade != null && quantidade.signum() > 0 && quantidade.stripTrailingZeros().scale() <= 3
+                && quantidade.compareTo(new BigDecimal("9999999.999")) <= 0;
+    }
+
+    private static BigDecimal pendenteInvoice(InvoiceItem item) {
+        return item.quantidade.subtract(Objects.requireNonNullElse(item.quantidadeRecebida, BigDecimal.ZERO))
+                .max(BigDecimal.ZERO);
     }
     
     /**
