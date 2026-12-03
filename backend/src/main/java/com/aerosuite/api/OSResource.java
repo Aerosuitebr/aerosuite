@@ -4,6 +4,7 @@ import org.jboss.logging.Logger;
 import com.aerosuite.audit.AuditoriaUsuarioContext;
 import com.aerosuite.i18n.ApiI18nMessages;
 import com.aerosuite.openapi.OpenApiDescriptions;
+import com.aerosuite.dto.KitFcuDebitoResultadoDto;
 import com.aerosuite.dto.KitFcuDeficitItemDto;
 import com.aerosuite.dto.KitFcuDeficitPreviewDto;
 import com.aerosuite.dto.OSPendenteTrocaPagamentoDto;
@@ -30,6 +31,7 @@ import jakarta.ws.rs.core.Response;
 import org.eclipse.microprofile.openapi.annotations.parameters.Parameter;
 
 import jakarta.ws.rs.ForbiddenException;
+import jakarta.ws.rs.NotFoundException;
 
 import java.net.URI;
 import java.util.List;
@@ -239,6 +241,42 @@ public class OSResource {
                             "message", ApiI18nMessages.messageOrFallback(
                                     ApiI18nMessages.OS_KIT_FCU_DEFICIT_LIST_FAILED, e.getMessage())))
                     .build();
+        }
+    }
+
+    /**
+     * Debita o kit FCU da OS no estoque (Suprimento / Admin / Diretor).
+     * Retorna o detalhamento dos produtos debitados (ou em déficit).
+     */
+    @POST
+    @Path("/{id}/debitar-kit-estoque")
+    @RequiresFuncionalidades(anyOf = {"ORDEM_SERVICO"})
+    public Response debitarKitEstoque(
+            @Parameter(description = "ID da Ordem de Serviço") @PathParam("id") Long id,
+            @HeaderParam("X-Forwarded-For") String forwardedFor,
+            @HeaderParam("X-Real-IP") String realIp,
+            @Context HttpHeaders headers) {
+        assertInternalOsAccess();
+        try {
+            setUserContextForAudit(headers, forwardedFor, realIp);
+            KitFcuDebitoResultadoDto resultado = service.debitarKitEstoqueOs(id);
+            return Response.ok(resultado).build();
+        } catch (ForbiddenException e) {
+            return Response.status(Response.Status.FORBIDDEN)
+                    .entity(Map.of("error", true, "message", e.getMessage()))
+                    .build();
+        } catch (NotFoundException e) {
+            return Response.status(Response.Status.NOT_FOUND)
+                    .entity(Map.of("error", true, "message", e.getMessage()))
+                    .build();
+        } catch (Exception e) {
+            System.err.println("OSResource.debitarKitEstoque - erro: " + e.getMessage());
+            e.printStackTrace();
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity(Map.of("error", true, "message", e.getMessage() != null ? e.getMessage() : "Falha ao debitar kit"))
+                    .build();
+        } finally {
+            service.clearUserContext();
         }
     }
 

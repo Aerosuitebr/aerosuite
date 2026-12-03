@@ -17,6 +17,7 @@ import { TranslationService } from '../../core/translation.service';
 import { AppHealthService, HealthSummary } from '../../core/app-health.service';
 
 import { FooterHealthDialogComponent } from './footer-health-dialog.component';
+import { DeploymentNotificationComponent } from './deployment-notification.component';
 
 
 
@@ -34,7 +35,7 @@ const HEALTH_BRIEF_MODAL_MS = 3_000;
 
   standalone: true,
 
-  imports: [CommonModule, TranslatePipe, BrandStackComponent, FooterHealthDialogComponent],
+  imports: [CommonModule, TranslatePipe, BrandStackComponent, FooterHealthDialogComponent, DeploymentNotificationComponent],
 
   template: `
 
@@ -92,6 +93,7 @@ const HEALTH_BRIEF_MODAL_MS = 3_000;
 
         </div>
 
+        <app-deployment-notification />
         <p class="app-footer-meta">© {{ currentYear }} · {{ 'footer.meta' | translate }}</p>
 
       </div>

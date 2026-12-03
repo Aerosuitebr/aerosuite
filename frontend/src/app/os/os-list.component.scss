@@ -446,7 +446,202 @@ $radius-md: 12px;
       }
     }
   }
+}
 
+// Resultado premium do débito do kit FCU
+:host ::ng-deep .kit-debito-dlg {
+  .p-dialog-content {
+    padding: 0;
+    background: transparent;
+  }
+}
+
+.kit-debito-shell {
+  background: linear-gradient(180deg, #f8fafc 0%, #ffffff 42%);
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.kit-debito-hero {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  padding: 1.35rem 1.4rem 1.2rem;
+  border-bottom: 1px solid #e2e8f0;
+
+  &--ok {
+    background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 55%, #ffffff 100%);
+    .kit-debito-hero-icon {
+      background: #059669;
+      color: #fff;
+    }
+    h3 { color: #065f46; }
+  }
+
+  &--warn {
+    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 50%, #ffffff 100%);
+    .kit-debito-hero-icon {
+      background: #d97706;
+      color: #fff;
+    }
+    h3 { color: #92400e; }
+  }
+}
+
+.kit-debito-hero-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.12);
+
+  i { font-size: 1.35rem; }
+}
+
+.kit-debito-kicker {
+  margin: 0 0 0.2rem;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #64748b;
+  font-weight: 700;
+}
+
+.kit-debito-hero-text {
+  h3 {
+    margin: 0 0 0.35rem;
+    font-size: 1.15rem;
+    font-weight: 700;
+  }
+}
+
+.kit-debito-msg {
+  margin: 0;
+  color: #475569;
+  font-size: 0.92rem;
+  line-height: 1.45;
+}
+
+.kit-debito-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.65rem;
+  padding: 1rem 1.25rem 0.25rem;
+
+  @media (max-width: 640px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.kit-debito-kpi {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 0.7rem 0.75rem;
+  text-align: center;
+
+  .v {
+    display: block;
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: #0f172a;
+    line-height: 1.1;
+  }
+  .l {
+    display: block;
+    margin-top: 0.2rem;
+    font-size: 0.72rem;
+    color: #64748b;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+}
+
+.kit-debito-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 1rem 1.25rem;
+  max-height: 340px;
+  overflow: auto;
+}
+
+.kit-debito-item {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.75rem 0.85rem;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  border-left: 4px solid #94a3b8;
+
+  &[data-status='DEBITADO_TOTAL'] { border-left-color: #059669; }
+  &[data-status='DEBITADO_PARCIAL'] { border-left-color: #d97706; }
+  &[data-status='SEM_ESTOQUE'] { border-left-color: #dc2626; }
+  &[data-status='JA_DEBITADO_ANTERIORMENTE'] { border-left-color: #0284c7; }
+
+  @media (max-width: 640px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.kit-debito-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+
+  strong {
+    color: #0f172a;
+    font-size: 0.92rem;
+  }
+}
+
+.kit-debito-item-name {
+  color: #64748b;
+  font-size: 0.82rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kit-debito-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  font-size: 0.78rem;
+  color: #475569;
+
+  span {
+    background: #f1f5f9;
+    border-radius: 999px;
+    padding: 0.15rem 0.5rem;
+  }
+}
+
+.kit-debito-empty {
+  margin: 1rem 1.25rem;
+  padding: 1rem;
+  text-align: center;
+  color: #64748b;
+  background: #f8fafc;
+  border-radius: 10px;
+  border: 1px dashed #cbd5e1;
+}
+
+.kit-debito-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.85rem 1.25rem 1.15rem;
+  border-top: 1px solid #e2e8f0;
+  background: #fff;
+}
+
+.os-form {
   .fcu-selection {
     margin-bottom: 2rem;
     padding: 1.5rem;

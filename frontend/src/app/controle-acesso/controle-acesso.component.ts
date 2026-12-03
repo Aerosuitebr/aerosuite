@@ -86,7 +86,7 @@ import { Subscription } from 'rxjs';
                     [label]="'controleAcesso.btn.assign' | translate"
                     class="p-button-outlined btn-assign-feature"
                     size="small"
-                    [disabled]="!perfilSelecionado?.editavel"
+                    [disabled]="!podeEditarFuncionalidades"
                     (click)="adicionarFuncionalidadeAoPerfil(funcionalidade)">
                   </button>
                 </div>
@@ -135,6 +135,9 @@ import { Subscription } from 'rxjs';
             </div>
 
             <div *ngIf="perfilSelecionado" class="perfil-funcionalidades-content">
+              <p *ngIf="!perfilSelecionado.editavel" role="status">
+                {{ 'controleAcesso.readOnlyProfile' | translate }}
+              </p>
               <div class="perfil-funcionalidades-header">
                 <span class="total-funcionalidades">
                   {{ featuresAssignedLabel(funcionalidadesDoPerfil.length) }}
@@ -146,7 +149,7 @@ import { Subscription } from 'rxjs';
                   [label]="'controleAcesso.btn.save' | translate" 
                   icon="pi pi-save"
                   class="p-button-primary"
-                  [disabled]="!hasChanges()"
+                  [disabled]="!podeEditarFuncionalidades || !hasChanges()"
                   (click)="salvarAlteracoes()">
                 </button>
               </div>
@@ -166,7 +169,7 @@ import { Subscription } from 'rxjs';
                   </div>
                   <div class="funcionalidade-actions">
                     <button
-                      *ngIf="perfilSelecionado.editavel"
+                      *ngIf="podeEditarFuncionalidades"
                       pButton 
                       type="button" 
                       icon="pi pi-times" 
@@ -226,6 +229,13 @@ export class ControleAcessoComponent implements OnInit, OnDestroy {
   novoPerfilDescricao = '';
   criandoPerfil = false;
   private langSub?: Subscription;
+  private profileFeaturesSub?: Subscription;
+  private profileFeaturesLoaded = false;
+  private saving = false;
+
+  get podeEditarFuncionalidades(): boolean {
+    return !!this.perfilSelecionado?.editavel && this.profileFeaturesLoaded && !this.saving;
+  }
 
   constructor(
     private funcionalidadeService: FuncionalidadeService,
@@ -272,6 +282,7 @@ export class ControleAcessoComponent implements OnInit, OnDestroy {
 
   ngOnDestroy() {
     this.langSub?.unsubscribe();
+    this.profileFeaturesSub?.unsubscribe();
   }
 
   carregarDados() {
@@ -310,18 +321,24 @@ export class ControleAcessoComponent implements OnInit, OnDestroy {
   }
 
   selecionarPerfil(perfil: Perfil) {
+    if (this.saving) return;
     this.perfilSelecionado = perfil;
-    this.carregarFuncionalidadesDoPerfil();
     this.hasUnsavedChanges = false;
+    this.carregarFuncionalidadesDoPerfil();
   }
 
   carregarFuncionalidadesDoPerfil() {
     if (!this.perfilSelecionado) return;
 
-    this.perfilService.listarFuncionalidades(this.perfilSelecionado.id).subscribe({
+    this.profileFeaturesSub?.unsubscribe();
+    this.profileFeaturesLoaded = false;
+    this.funcionalidadesDoPerfil = [];
+    this.funcionalidadesSelecionadas.clear();
+    this.profileFeaturesSub = this.perfilService.listarFuncionalidades(this.perfilSelecionado.id).subscribe({
       next: (funcionalidades) => {
         this.funcionalidadesDoPerfil = funcionalidades;
         this.funcionalidadesSelecionadas = new Set(funcionalidades.map(f => f.id));
+        this.profileFeaturesLoaded = true;
       },
       error: (error) => {
         console.error('Failed to load profile permissions:', error);
@@ -339,7 +356,7 @@ export class ControleAcessoComponent implements OnInit, OnDestroy {
       toastKey(this.messageService, this.i18n, 'warn', 'common.toast.warn', 'controleAcesso.selectProfileHint');
       return;
     }
-    if (this.isFuncionalidadeSelected(funcionalidade)) {
+    if (!this.podeEditarFuncionalidades || this.isFuncionalidadeSelected(funcionalidade)) {
       return;
     }
 
@@ -349,7 +366,7 @@ export class ControleAcessoComponent implements OnInit, OnDestroy {
   }
 
   removerFuncionalidadeDoPerfil(funcionalidade: Funcionalidade) {
-    if (!this.perfilSelecionado) return;
+    if (!this.podeEditarFuncionalidades) return;
 
     this.funcionalidadesDoPerfil = this.funcionalidadesDoPerfil.filter(f => f.id !== funcionalidade.id);
     this.funcionalidadesSelecionadas.delete(funcionalidade.id);
@@ -366,17 +383,20 @@ export class ControleAcessoComponent implements OnInit, OnDestroy {
   }
 
   salvarAlteracoes() {
-    if (!this.perfilSelecionado) return;
+    if (!this.perfilSelecionado || !this.podeEditarFuncionalidades || !this.hasChanges()) return;
 
     const funcionalidadeIds = this.funcionalidadesDoPerfil.map(f => f.id);
+    this.saving = true;
     
     this.perfilService.atribuirFuncionalidades(this.perfilSelecionado.id, funcionalidadeIds).subscribe({
       next: () => {
+        this.saving = false;
         toastKey(this.messageService, this.i18n, 'success', 'common.toast.success', 'controleAcesso.toast.saveSuccess');
         this.hasUnsavedChanges = false;
         this.carregarDados(); // Recarregar para atualizar contadores
       },
       error: (error) => {
+        this.saving = false;
         console.error('Failed to save changes:', error);
         toastKey(this.messageService, this.i18n, 'error', 'common.toast.error', 'controleAcesso.toast.saveError');
       }

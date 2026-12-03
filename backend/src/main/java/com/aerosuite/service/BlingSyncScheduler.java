@@ -20,7 +20,7 @@ public class BlingSyncScheduler {
     @ConfigProperty(name = "aero.suite.bling.sync.enabled", defaultValue = "true")
     boolean enabled;
 
-    @Scheduled(every = "30s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    @Scheduled(every = "30s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP, skipExecutionIf = com.aerosuite.config.InactiveRelease.class)
     void tick() {
         if (!enabled) {
             return;

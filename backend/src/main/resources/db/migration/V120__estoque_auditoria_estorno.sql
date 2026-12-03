@@ -1,0 +1,25 @@
+-- Auditoria de operações sensíveis de estoque (ex.: estorno de débito de kit FCU)
+CREATE TABLE IF NOT EXISTS estoque_auditoria (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    tenant_id VARCHAR(64) NOT NULL,
+    acao VARCHAR(40) NOT NULL,
+    origem VARCHAR(40) NULL,
+    os_id BIGINT NULL,
+    fcu_id INT NULL,
+    movimentacao_referencia_id BIGINT NULL,
+    chave_grupo VARCHAR(160) NULL,
+    motivo TEXT NOT NULL,
+    detalhe_json MEDIUMTEXT NULL,
+    qtd_itens INT NOT NULL DEFAULT 0,
+    quantidade_total DECIMAL(14, 3) NOT NULL DEFAULT 0,
+    usuario_id BIGINT NULL,
+    usuario_nome VARCHAR(200) NULL,
+    usuario_email VARCHAR(200) NULL,
+    ip_origem VARCHAR(80) NULL,
+    user_agent VARCHAR(500) NULL,
+    data_hora DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    INDEX idx_estoque_aud_os (os_id),
+    INDEX idx_estoque_aud_acao (acao),
+    INDEX idx_estoque_aud_chave (tenant_id, chave_grupo),
+    INDEX idx_estoque_aud_data (data_hora)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

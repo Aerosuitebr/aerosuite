@@ -1,0 +1,100 @@
+<section class="command-grid" aria-labelledby="command-grid-title" [attr.aria-busy]="carregando">
+  <header>
+    <h2 id="command-grid-title">O próximo passo de cada instrumento</h2>
+    <ng-container *ngIf="osId && acaoOs">
+      <ng-container *ngTemplateOutlet="acaoOs; context: { $implicit: osId }"></ng-container>
+    </ng-container>
+  </header>
+
+  <div class="grid-filtros" role="group" aria-label="Filtros do acompanhamento operacional">
+    <label class="busca">Busca rápida
+      <input type="search" list="command-grid-sugestoes" autocomplete="off"
+             placeholder="Código, descrição, PN, responsável ou OS"
+             [(ngModel)]="busca" (ngModelChange)="atualizar()">
+      <datalist id="command-grid-sugestoes"><option *ngFor="let opcao of sugestoesBusca" [value]="opcao"></option></datalist>
+    </label>
+    <label>Ordem de serviço
+      <select [(ngModel)]="osId" (ngModelChange)="osIdChange.emit($event); atualizar()">
+        <option [ngValue]="null">Todas as ordens</option>
+        <option *ngIf="osId && !ordemListada" [ngValue]="osId">Ordem selecionada</option>
+        <option *ngFor="let ordem of ordens" [ngValue]="ordem.id">OS {{ ordem.numero }} · {{ ordem.descricao }}</option>
+      </select>
+    </label>
+    <label>PN
+      <select [(ngModel)]="pn" (ngModelChange)="atualizar()">
+        <option value="">Todos</option>
+        <option *ngIf="pn && !pns.includes(pn)" [value]="pn">{{ pn }}</option>
+        <option *ngFor="let opcao of pns" [value]="opcao">{{ opcao }}</option>
+      </select>
+    </label>
+    <label>Responsável
+      <select [(ngModel)]="responsavel" (ngModelChange)="atualizar()">
+        <option value="">Todos</option>
+        <option *ngIf="responsavel && !responsaveis.includes(responsavel)" [value]="responsavel">{{ responsavel }}</option>
+        <option *ngFor="let opcao of responsaveis" [value]="opcao">{{ opcao }}</option>
+      </select>
+    </label>
+    <label>Status
+      <select [(ngModel)]="status" (ngModelChange)="atualizar()">
+        <option value="">Todos</option>
+        <option *ngIf="status && !opcoesStatus.includes(status)" [value]="status">{{ status }}</option>
+        <option *ngFor="let opcao of opcoesStatus" [value]="opcao">{{ opcao }}</option>
+      </select>
+    </label>
+    <button type="button" class="grid-button" (click)="limpar()" [disabled]="!temFiltros"><i class="pi pi-filter-slash" aria-hidden="true"></i> Limpar filtros</button>
+  </div>
+
+  <ng-container *ngIf="sincronizado; else aguardando">
+    <div class="grid-scroll" tabindex="0" role="region" aria-label="Tabela de acompanhamento operacional" *ngIf="selecionadas.length">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col" *ngFor="let coluna of colunas"
+                [attr.aria-sort]="ordenacao === coluna.chave ? (crescente ? 'ascending' : 'descending') : null">
+              <button type="button" (click)="ordenar(coluna.chave)">
+                {{ coluna.nome }}
+                <i class="pi" [ngClass]="ordenacao === coluna.chave ? (crescente ? 'pi-sort-amount-up-alt' : 'pi-sort-amount-down') : 'pi-sort-alt'" aria-hidden="true"></i>
+              </button>
+            </th>
+            <th scope="col">Próxima ação</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr *ngFor="let linha of selecionadas | slice:inicio:(inicio + tamanho); trackBy: identificar">
+            <td><strong>{{ linha.descricao }}</strong><small>{{ linha.codigo }}<ng-container *ngIf="linha.pns?.length"> · {{ linha.pns?.join(', ') }}</ng-container></small></td>
+            <td><span class="grid-status" [class.alerta]="linha.alerta">{{ linha.status }}</span></td>
+            <td>{{ linha.responsavel || '—' }}</td>
+            <td>{{ linha.osNumero || '—' }}</td>
+            <td>{{ (linha.prazo | date:(linha.prazo?.includes('T') ? 'dd/MM/yyyy · HH:mm' : 'dd/MM/yyyy')) || '—' }}</td>
+            <td><ng-container *ngTemplateOutlet="acoes || null; context: { $implicit: linha }"></ng-container></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div *ngIf="selecionadas.length; else vazio" class="grid-paginacao">
+      <span role="status">{{ inicio + 1 }}–{{ fim }} de {{ selecionadas.length }} registros</span>
+      <div role="group" aria-label="Paginação">
+        <button type="button" class="grid-button" aria-label="Página anterior" [disabled]="pagina === 1" (click)="pagina = pagina - 1"><i class="pi pi-chevron-left" aria-hidden="true"></i></button>
+        <span>Página {{ pagina }} de {{ totalPaginas }}</span>
+        <button type="button" class="grid-button" aria-label="Próxima página" [disabled]="pagina === totalPaginas" (click)="pagina = pagina + 1"><i class="pi pi-chevron-right" aria-hidden="true"></i></button>
+      </div>
+    </div>
+  </ng-container>
+</section>
+
+<ng-template #aguardando>
+  <p class="grid-mensagem" role="status">{{ carregando ? 'Carregando operações…' : 'Dados operacionais indisponíveis.' }}</p>
+</ng-template>
+<ng-template #vazio>
+  <div class="grid-vazio">
+    <span class="grid-ilustracao" aria-hidden="true">
+      <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+        <path *ngIf="temFiltros" d="M23 23l6 6M25 16a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />
+        <path *ngIf="!temFiltros" d="M5 20l4-11h18l4 11v8H5v-8Zm0 0h8l2 3h6l2-3h8M13 13h10" />
+      </svg>
+    </span>
+    <h3>{{ temFiltros ? 'Nenhum registro para estes filtros' : 'Nenhuma operação na fila' }}</h3>
+    <button type="button" class="grid-button" *ngIf="temFiltros; else iniciar" (click)="limpar()">Limpar filtros</button>
+    <ng-template #iniciar><ng-container *ngTemplateOutlet="acaoVazia || null"></ng-container></ng-template>
+  </div>
+</ng-template>

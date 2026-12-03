@@ -20,7 +20,7 @@ public class BlingFluxoRetryScheduler {
     @ConfigProperty(name = "aero.suite.bling.fluxo-retry.enabled", defaultValue = "true")
     boolean enabled;
 
-    @Scheduled(every = "2m", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    @Scheduled(every = "2m", concurrentExecution = Scheduled.ConcurrentExecution.SKIP, skipExecutionIf = com.aerosuite.config.InactiveRelease.class)
     void tick() {
         if (!enabled) {
             return;

@@ -7,8 +7,15 @@ import { obterTerminalId } from '../core/terminal-id';
 export interface TerminalFerramentaria { vinculada: boolean; ferramentaria: boolean; terminalId?: string; estacaoCodigo?: string; estacaoNome?: string; maquina?: string; }
 export interface PareamentoFerramentaria { codigo?: string; expiraEm?: string; segundosRestantes: number; vinculada: boolean; }
 
+export interface FerramentaSecao {
+  id: number;
+  nome: string;
+  ativa?: boolean;
+  criadaEm?: string;
+}
 export interface Ferramenta {
   id: number; codigo: string; descricao: string; tipo: string; marca: string; modelo: string; serie: string; posicao: string;
+  secaoId?: number | null; secaoNome?: string | null;
   condicao: string; bloqueioOperacional?: string; exigeCalibracao: boolean; intervalo: number; unidade: string; alertas: string; criterio: string;
   ultimaCalibracao?: string; proximaCalibracao?: string;
 }
@@ -17,7 +24,13 @@ export interface ItemFerramenta { ferramenta: Ferramenta; custodia?: Custodia; m
 export interface Movimento { terminalId?: string; estacaoNome?: string; maquina?: string; id: number; ferramentaId: number; osId: number; mecanicoId: number; tipo: string; pnSolicitacao?: string; solicitacaoOrigemId?: number; retornoPrevisto: string; localizacao: string; entregaPor?: number; recebidoPor?: number; cienciaPor?: number; criadoEm: string; }
 export interface Pendente { movimento: Movimento; codigo: string; descricao: string; mecanico: string; osNumero: string; origem?: string; }
 export interface Calibracao { id: number; ferramentaId: number; laboratorioId: number; status: string; enviadaEm: string; retornoPrevisto: string; realizadaEm?: string; certificado?: string; resultados?: string; analise?: string; proximaCalculada?: string; }
-export interface Contexto { pessoas: {id: number; nome: string; email: string}[]; ordens: {id: number; numero: number; descricao: string; mecanicoResponsavelId?: number | null}[]; laboratorios: {id: number; nome: string; contato: string; escopo: string; consultaAcreditacao: string}[]; permissoes: string[]; }
+export interface Contexto {
+  pessoas: {id: number; nome: string; email: string}[];
+  ordens: {id: number; numero: number; descricao: string; mecanicoResponsavelId?: number | null}[];
+  laboratorios: {id: number; nome: string; contato: string; escopo: string; consultaAcreditacao: string}[];
+  permissoes: string[];
+  secoes?: FerramentaSecao[];
+}
 export interface Evento { id: number; tipo: string; autor: string; ocorridoEm: string; detalhe: string; osId?: number; terminalId?: string; estacaoCodigo?: string; estacaoNome?: string; maquina?: string; }
 export interface FerramentaPrevista {
   id: number;
@@ -36,12 +49,19 @@ export interface ResumoVinculoPn {
 }
 
 export function requerAtencaoCalibracao(item: ItemFerramenta): boolean {
-  return item.ferramenta.exigeCalibracao && (item.diasCalibracao == null
-    || item.diasCalibracao <= janelaCalibracao(item));
+  try {
+    if (!item?.ferramenta?.exigeCalibracao) return false;
+    return item.diasCalibracao == null || item.diasCalibracao <= janelaCalibracao(item);
+  } catch {
+    return !!item?.ferramenta?.exigeCalibracao;
+  }
 }
 
 export function janelaCalibracao(item: ItemFerramenta): number {
-  return Math.max(...item.ferramenta.alertas.split(',').map(Number));
+  const raw = item.ferramenta.alertas?.trim();
+  if (!raw) return 0;
+  const vals = raw.split(',').map(Number).filter(n => Number.isFinite(n));
+  return vals.length ? Math.max(...vals) : 0;
 }
 
 @Injectable({providedIn: 'root'})

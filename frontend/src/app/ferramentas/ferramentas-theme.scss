@@ -154,6 +154,44 @@ h1,h2,h3,h4 { font-family: Manrope,'Segoe UI',sans-serif; }
   width: 100%; min-height: 156px; margin: 0 0 22px; padding: 28px 24px;
   align-items: center; flex-wrap: wrap; border-radius: 0;
 }
+.page-header.fx-hero--compact {
+  min-height: 88px;
+  margin: 0 0 12px;
+  padding: 14px 24px;
+  gap: 12px;
+}
+.page-header.fx-hero--compact .hero-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  font-size: 18px;
+}
+.page-header.fx-hero--compact h1 {
+  font-size: clamp(20px, 2vw, 26px);
+  margin: 0 0 2px;
+}
+.page-header.fx-hero--compact .fx-lead {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #cbd5e1;
+}
+.page-header.fx-hero--compact .header-actions .soft-button,
+.page-header.fx-hero--compact .header-actions .icon-button {
+  min-height: 34px;
+}
+.hub-nav--tight {
+  margin-bottom: 12px;
+  padding: 5px;
+}
+.hub-nav--tight a {
+  min-height: 38px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+.acervo-shell .acervo-ops {
+  margin-top: 0;
+}
 .hero-title { display: flex; align-items: center; gap: 18px; min-width: 0; flex: 1 1 520px; }
 .hero-title > div { min-width: 0; }
 .hero-icon { display: grid; place-items: center; width: 60px; height: 60px; flex-shrink: 0; border: 1px solid #ffffff26; border-radius: 16px; background: #ffffff12; color: #7dd3fc; font-size: 28px; }

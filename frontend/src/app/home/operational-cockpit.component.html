@@ -1,0 +1,202 @@
+<section class="cockpit" aria-labelledby="cockpit-title">
+  <header class="cockpit-header">
+    <div>
+      <h1 id="cockpit-title">Aero Suite Control Center</h1>
+      <p *ngIf="fluxo">Fluxo atualizado às {{ fluxo.geradoEm | date:'HH:mm' }}<ng-container *ngIf="fluxoDesatualizado"> · Última atualização falhou</ng-container></p>
+    </div>
+    <p class="status" [attr.data-level]="status.nivel" role="status">{{ status.texto }}</p>
+  </header>
+  <dl class="command-strip">
+    <div><dd>{{ (osResumo?.totalAtivas | number) ?? '—' }}</dd><dt>OS ativas</dt></div>
+    <div><dd>{{ (fluxo?.kpis?.concluidasPeriodo | number) ?? '—' }}</dd><dt>OS concluídas no período</dt></div>
+    <div><dd>{{ fluxo?.kpis?.noPrazoPct == null ? '—' : ((fluxo!.kpis.noPrazoPct | number:'1.0-1') + '%') }}</dd><dt>Passagens no prazo</dt></div>
+    <div><dd [class.has-delay]="!!alertasCriticos">{{ (alertasCriticos | number) ?? '—' }}</dd><dt>Alertas críticos</dt></div>
+  </dl>
+
+  <nav class="modes" aria-label="Visões da central de comando">
+    <button type="button" [attr.aria-pressed]="modo === 'operacao'" (click)="modo = 'operacao'">Operação</button>
+    <button *ngIf="podeVerQualidade" type="button" [attr.aria-pressed]="modo === 'qualidade'" (click)="modo = 'qualidade'">Conformidade</button>
+    <button *ngIf="podeVerFinanceiro" type="button" [attr.aria-pressed]="modo === 'financeiro'" (click)="abrirFinanceiro()">Financeiro</button>
+    <button type="button" [attr.aria-pressed]="modo === 'executivo'" (click)="modo = 'executivo'">Executivo</button>
+  </nav>
+
+  <div class="cockpit-grid" *ngIf="modo === 'operacao'">
+    <section class="panel">
+      <header class="panel-heading">
+        <h3>Fluxo operacional</h3>
+        <a *ngIf="podeVerFluxo" routerLink="/os/fluxo">Abrir fluxo de OS</a>
+      </header>
+      <p class="muted" *ngIf="fluxo">Dados de {{ fluxo.geradoEm | date:'shortTime' }}<ng-container *ngIf="fluxoDesatualizado"> · Atualização indisponível</ng-container></p>
+      <ol class="flow" *ngIf="fluxo?.etapas?.length; else semFluxo">
+        <li *ngFor="let metrica of fluxo?.etapas" [class.has-delay]="metrica.estouradosAbertos > 0">
+          <div class="stage-heading"><strong>{{ metrica.etapa.nome }}</strong><span>{{ metrica.emAndamento }} em execução</span></div>
+          <div class="stage-track" [class.stage-track--active]="metrica.emAndamento > 0" aria-hidden="true">
+            <span [style.width.%]="metrica.emAndamento + metrica.aguardando > 0 ? 100 * metrica.emAndamento / (metrica.emAndamento + metrica.aguardando) : 0"></span>
+          </div>
+          <small>{{ metrica.aguardando }} na fila<ng-container *ngIf="metrica.estouradosAbertos"> · {{ metrica.estouradosAbertos }} fora da meta</ng-container></small>
+          <div class="stage-orders" *ngIf="osPorEtapa.get(metrica.etapa.id) as ordens">
+            <span *ngFor="let ordem of ordens" [class.has-delay]="ordem.estourado">OS {{ ordem.os.codigo }}</span>
+          </div>
+        </li>
+      </ol>
+      <ng-template #semFluxo><p class="muted">{{ carregandoFluxo ? 'Carregando fluxo…' : fluxo ? 'Nenhuma etapa para exibir.' : 'Dados do fluxo indisponíveis neste perfil ou momento.' }}</p></ng-template>
+    </section>
+
+    <section class="panel">
+      <h3>Radar de riscos</h3>
+      <div class="radar-display" aria-hidden="true">
+        <span *ngIf="(desvios ?? 0) > 0" class="radar-blip radar-blip--os"></span>
+        <span *ngIf="(osResumo?.aguardandoPecas ?? 0) > 0" class="radar-blip radar-blip--parts"></span>
+        <span *ngIf="(osResumo?.prioridadeAog ?? 0) > 0" class="radar-blip radar-blip--aog"></span>
+        <span *ngIf="podeVerQualidade && alertas?.length" class="radar-blip radar-blip--quality" [class.radar-blip--critical]="!!alertasCriticos"></span>
+      </div>
+      <dl class="risk">
+        <div [class.has-delay]="(desvios ?? 0) > 0"><dt>Etapas fora da meta</dt><dd>{{ (desvios | number) ?? '—' }}</dd></div>
+        <div [class.has-delay]="(osResumo?.aguardandoPecas ?? 0) > 0"><dt>OS aguardando peças</dt><dd>{{ (osResumo?.aguardandoPecas | number) ?? '—' }}</dd></div>
+        <div [class.has-delay]="(osResumo?.prioridadeAog ?? 0) > 0"><dt>OS com prioridade AOG</dt><dd>{{ (osResumo?.prioridadeAog | number) ?? '—' }}</dd></div>
+        <div *ngIf="podeVerQualidade" [class.has-delay]="!!alertas?.length"><dt>Alertas de conformidade</dt><dd>{{ (alertas?.length | number) ?? '—' }}</dd></div>
+      </dl>
+    </section>
+  </div>
+
+  <div class="secondary-grid hangar-grid" *ngIf="modo === 'operacao'">
+    <section class="panel hangar">
+      <header class="panel-heading">
+        <h3>Hangar 3D</h3>
+        <div class="hangar-controls" *ngIf="boxes.length" aria-label="Orientação do hangar">
+          <button type="button" aria-label="Girar para a esquerda" (click)="girarHangar(-14)">↶</button>
+          <button type="button" aria-label="Restaurar orientação" (click)="rotacao = -12">Centralizar</button>
+          <button type="button" aria-label="Girar para a direita" (click)="girarHangar(14)">↷</button>
+        </div>
+      </header>
+      <p *ngIf="boxes.length" class="muted">Mapa esquemático por {{ estacoes.length ? 'estação' : 'etapa' }}. Selecione um box para ver a carga associada.</p>
+      <div class="hangar-view" *ngIf="boxes.length; else semBoxes">
+        <div class="hangar-floor" [style.--hangar-angle]="rotacao + 'deg'">
+          <button type="button" *ngFor="let box of boxes" [attr.aria-pressed]="box.id === boxSelecionadoId"
+            [attr.data-level]="box.delayed ? 'critico' : box.queue ? 'atencao' : box.metrics.length ? 'normal' : 'neutro'"
+            (click)="selecionarBox(box)">
+            <span>{{ box.name }}</span><small>{{ box.delayed ? box.delayed + ' fora da meta' : box.queue ? box.queue + ' na fila' : box.metrics.length ? box.running + ' em execução' : 'Sem vínculo com etapa' }}</small>
+          </button>
+        </div>
+      </div>
+      <ng-template #semBoxes><p class="muted">{{ fluxo ? 'Nenhuma etapa cadastrada no fluxo.' : mensagemFluxo }}</p></ng-template>
+      <p class="muted" *ngIf="boxSelecionado as box">
+        <strong>{{ box.name }}</strong> · {{ box.sector }}<ng-container *ngIf="box.metrics.length"> · {{ box.running }} em execução · {{ box.queue }} aguardando · {{ box.delayed }} fora da meta</ng-container>
+      </p>
+      <p class="muted" *ngIf="estacoes.length">Estações que atendem à mesma etapa exibem a mesma carga do fluxo.</p>
+    </section>
+
+    <section class="panel instrument">
+      <h3>Gêmeo digital da oficina</h3>
+      <ng-container *ngIf="fluxo as dados; else gemeoIndisponivel">
+        <p class="muted">Estado registrado no fluxo às {{ dados.geradoEm | date:'shortTime' }}<ng-container *ngIf="fluxoDesatualizado"> · Atualização indisponível</ng-container>.</p>
+        <dl class="instruments twin">
+          <div><dt>OS no fluxo</dt><dd>{{ dados.kpis.osEmFluxo | number }}</dd></div>
+          <div><dt>OS em atendimento</dt><dd>{{ dados.kpis.osEmEtapa | number }}</dd></div>
+          <div><dt>OS aguardando etapa</dt><dd>{{ dados.kpis.osAguardando | number }}</dd></div>
+          <div><dt>Mecânicos vinculados às OS no fluxo</dt><dd>{{ mecanicosVinculados | number }}</dd></div>
+        </dl>
+      </ng-container>
+      <ng-template #gemeoIndisponivel><p class="muted">{{ mensagemFluxo }}</p></ng-template>
+    </section>
+  </div>
+
+  <div class="secondary-grid" *ngIf="modo === 'operacao'">
+    <section class="panel">
+      <h3>Linha do tempo da oficina</h3>
+      <ol class="timeline" *ngIf="eventos.length; else semEventos">
+        <li *ngFor="let evento of eventos">
+          <time [attr.datetime]="evento.ocorridoEm">{{ evento.ocorridoEm | date:'short' }}</time>
+          <div><strong>{{ nomeEvento(evento) }}</strong><span>{{ (evento.codigoOsLido || evento.osId) ? 'OS ' + (evento.codigoOsLido || evento.osId) : 'Fluxo de OS' }}<ng-container *ngIf="evento.etapaNome"> · {{ evento.etapaNome }}</ng-container></span></div>
+        </li>
+      </ol>
+      <ng-template #semEventos>
+        <p class="muted">{{ fluxo ? 'Sem leituras de fluxo no período. Veja as últimas OS abertas.' : 'Leituras de fluxo indisponíveis. Veja as últimas OS abertas.' }}</p>
+        <ol class="timeline" *ngIf="recentOs.length; else semAtividade">
+          <li *ngFor="let os of recentOs"><time [attr.datetime]="os.dtAbertura">{{ os.dtAbertura | date:'dd/MM HH:mm' }}</time><strong>OS {{ os.idOs ?? os.id }} aberta</strong></li>
+        </ol>
+        <ng-template #semAtividade><p class="muted">Nenhuma abertura recente disponível.</p></ng-template>
+      </ng-template>
+    </section>
+    <section class="panel">
+      <h3>Copiloto operacional</h3>
+      <p class="muted">Últimas 24 h · amostra dos registros recentes do fluxo</p>
+      <ul class="diagnostics" *ngIf="sinais24h.length">
+        <li *ngFor="let sinal of sinais24h">
+          <strong>{{ sinal.etapa }}</strong> · {{ sinal.leituras }} registros<ng-container *ngIf="sinal.rejeicoes"> · {{ sinal.rejeicoes }} com falha</ng-container>
+          <ng-container *ngIf="sinal.variacaoCiclo != null"> · Tempo médio {{ sinal.variacaoCiclo > 0 ? '+' : '' }}{{ sinal.variacaoCiclo }}% ante o período do fluxo</ng-container>
+        </li>
+      </ul>
+      <p class="muted" *ngIf="fluxo && !sinais24h.length">A amostra não contém registros por etapa nas últimas 24 horas.</p>
+      <ul class="diagnostics">
+        <li *ngIf="(desvios ?? 0) > 0">{{ desvios }} passagens abertas superaram a meta de tempo da etapa.</li>
+        <li *ngIf="(osResumo?.aguardandoPecas ?? 0) > 0">{{ osResumo?.aguardandoPecas }} OS aguardam peças para avançar.</li>
+        <li *ngIf="(osResumo?.prioridadeAog ?? 0) > 0">{{ osResumo?.prioridadeAog }} OS estão com prioridade AOG.</li>
+        <li *ngIf="!desvios && !osResumo?.aguardandoPecas && !osResumo?.prioridadeAog">Nenhum desvio identificado nos dados disponíveis.</li>
+      </ul>
+      <p *ngIf="fluxo">OS com risco de ultrapassar a meta da etapa: <strong>{{ riscosPrevistos.length }}</strong>.</p>
+      <p *ngIf="!fluxo" class="muted">{{ mensagemFluxo }} As projeções usam esse histórico.</p>
+      <button *ngIf="fluxo" type="button" class="analysis-toggle" (click)="analiseAberta = !analiseAberta" [attr.aria-expanded]="analiseAberta" aria-controls="cockpit-analysis">{{ analiseAberta ? 'Ocultar análise' : 'Ver análise' }}</button>
+      <div *ngIf="analiseAberta && fluxo" id="cockpit-analysis" class="analysis">
+        <ng-container *ngIf="previsao as projection; else historicoInsuficiente">
+          <h4>Conclusões previstas nos próximos 7 dias</h4>
+          <p><strong>{{ projection.nextWeek }} OS</strong> · {{ projection.lastWeek }} na última semana completa.</p>
+          <p *ngIf="projection.backlogChange != null">Variação projetada do backlog: <strong>{{ projection.backlogChange > 0 ? '+' : '' }}{{ projection.backlogChange }} OS</strong>.</p>
+          <p class="muted">Regressão linear sobre {{ projection.weeks }} períodos de 7 dias. No teste retrospectivo, a projeção divergiu em {{ projection.validationError }} OS na última semana.</p>
+        </ng-container>
+        <ng-template #historicoInsuficiente><p class="muted">Histórico insuficiente para estimar o volume de conclusões.</p></ng-template>
+        <h4>OS para acompanhar</h4>
+        <ol *ngIf="riscosPrevistos.length; else semRiscos">
+          <li *ngFor="let risco of riscosPrevistos | slice:0:8">
+            OS {{ risco.code }} · {{ risco.stage }} · {{ risco.remainingMinutes }} min até a meta<ng-container *ngIf="risco.historicalRisk"> · P90 histórico acima da meta</ng-container>
+          </li>
+        </ol>
+        <ng-template #semRiscos><p class="muted">Nenhuma OS se enquadra nos critérios de risco do modelo.</p></ng-template>
+        <a routerLink="/os/fluxo">Abrir análise por etapa</a>
+      </div>
+    </section>
+  </div>
+
+  <section class="panel alternate" *ngIf="modo === 'qualidade' && podeVerQualidade">
+    <header class="panel-heading"><h3>Conformidade operacional</h3><a routerLink="/conformidade/painel">Abrir painel de conformidade</a></header>
+    <ul class="quality-alerts" *ngIf="alertas?.length; else semAlertas">
+      <li *ngFor="let alerta of alertas"><span>{{ alerta.categoria || 'Qualidade' }} · {{ alerta.severidade || 'Alerta' }}</span><strong>{{ alerta.titulo }}</strong><p *ngIf="alerta.detalhe">{{ alerta.detalhe }}</p></li>
+    </ul>
+    <ng-template #semAlertas><p class="muted">{{ carregandoResumo ? 'Carregando alertas…' : alertas ? 'Nenhum alerta retornado.' : 'Alertas de conformidade indisponíveis.' }}</p></ng-template>
+  </section>
+
+  <section class="panel alternate" *ngIf="modo === 'financeiro' && podeVerFinanceiro">
+    <header class="panel-heading">
+      <h3>Carteira comercial por moeda</h3>
+      <a routerLink="/propostas-comerciais">Abrir propostas comerciais</a>
+    </header>
+    <p class="muted" *ngIf="carregandoFinanceiro">Carregando propostas…</p>
+    <ng-container *ngIf="!carregandoFinanceiro">
+      <ng-container *ngIf="financeiro as pagina; else financeiroIndisponivel">
+        <p class="muted">Valores de {{ pagina.content.length }} de {{ pagina.totalElements }} propostas, da mais recente para a mais antiga. Totais de propostas aprovadas e enviadas sem confirmação de faturamento.</p>
+        <dl class="instruments twin" *ngFor="let total of totaisFinanceiros">
+          <div><dt>Aprovadas · {{ total.moeda }}</dt><dd>{{ total.aprovadas | currency:total.moeda:'code' }}</dd></div>
+          <div><dt>Enviadas · {{ total.moeda }}</dt><dd>{{ total.enviadas | currency:total.moeda:'code' }}</dd></div>
+        </dl>
+        <p class="muted" *ngIf="!totaisFinanceiros.length">Nenhum valor de proposta aprovada ou enviada disponível neste recorte.</p>
+        <p class="muted" *ngIf="propostasSemValor">{{ propostasSemValor }} propostas sem total na moeda registrada.</p>
+      </ng-container>
+      <ng-template #financeiroIndisponivel><p class="muted">Não foi possível carregar as propostas.</p></ng-template>
+      <button type="button" class="analysis-toggle" (click)="atualizarFinanceiro()">Atualizar carteira</button>
+    </ng-container>
+  </section>
+
+  <section class="panel instrument alternate" *ngIf="modo === 'executivo'">
+    <h3>Visão executiva</h3>
+    <ng-container *ngTemplateOutlet="indicadores"></ng-container>
+  </section>
+
+  <ng-template #indicadores>
+    <dl class="instruments">
+      <div><dt>OS ativas</dt><dd>{{ (osResumo?.totalAtivas | number) ?? '—' }}</dd></div>
+      <div><dt>Ciclo médio</dt><dd>{{ fluxo?.kpis?.cicloMedioSeg == null ? '—' : ((fluxo!.kpis.cicloMedioSeg! / 3600 | number:'1.0-1') + ' h') }}</dd></div>
+      <div><dt>Passagens no prazo</dt><dd>{{ fluxo?.kpis?.noPrazoPct == null ? '—' : ((fluxo!.kpis.noPrazoPct | number:'1.0-1') + '%') }}</dd></div>
+    </dl>
+    <p *ngIf="fluxo" class="muted">Ciclo e prazo no período de {{ fluxo.de | date:'shortDate' }} a {{ fluxo.ate | date:'shortDate' }}.</p>
+  </ng-template>
+</section>

@@ -55,6 +55,8 @@ import java.util.stream.Collectors;
 
 @ApplicationScoped
 public class OSService {
+    @Inject UsuarioPerfilService usuarioPerfisDebito;
+    @Inject com.aerosuite.security.InternalUserContext usuarioDebito;
     @Inject FerramentaService ferramentas;
     @Inject OperacaoProntidaoGuard operacaoProntidao;
     @Inject OsAccessPolicy osAccess;
@@ -631,8 +633,8 @@ public class OSService {
         replaceTarefasDadosTecnicos(entity.id, dto);
         // Kit FCU em modo tolerante: faltas são sinalizadas pela notificação de déficit (logo abaixo),
         // não devem bloquear a criação da OS.
-        if (!Boolean.TRUE.equals(dto.naoAtualizarEstoque)) try {
-            osEstoqueSaidaAutomacaoService.registrarKitFcuAposSalvarOs(entity, currentUserId, currentUserName);
+        if (Boolean.FALSE.equals(dto.naoAtualizarEstoque) && podeControlarDebitoEstoqueOs()) try {
+            result.kitDebitoResultado = osEstoqueSaidaAutomacaoService.debitarKitFcuComResultado(entity, currentUserId, currentUserName);
         } catch (Exception e) {
             LOG.warnf(e, "OSService.create - kit FCU não baixado totalmente (OS %s, FCU %s): %s",
                     entity.id, entity.idFcu, e.getMessage());
@@ -765,15 +767,10 @@ public class OSService {
 
         boolean notificarSolicitacaoTrocaUpd = replaceSolicitacaoTrocasItems(entity.id, dto);
         replaceTarefasDadosTecnicos(entity.id, dto);
-        // Kit FCU só dispara no update quando o FCU é DEFINIDO AGORA (estava nulo/zero antes).
-        // Edição de OS que já tinha FCU não deve voltar a tentar consumir o kit (evita falhas em OS
-        // legadas e duplo débito; idempotência por chave já protege casos dentro do mesmo fluxo).
-        boolean pularKitEstoqueUpd = Boolean.TRUE.equals(dto.naoAtualizarEstoque);
-        boolean fcuRecemAdicionada = (osAnterior == null || osAnterior.idFcu == null || osAnterior.idFcu <= 0)
-                && entity != null && entity.idFcu != null && entity.idFcu > 0;
-        if (fcuRecemAdicionada && !pularKitEstoqueUpd) {
+        if (Boolean.FALSE.equals(dto.naoAtualizarEstoque) && podeControlarDebitoEstoqueOs()) {
             try {
-                osEstoqueSaidaAutomacaoService.registrarKitFcuAposSalvarOs(entity, currentUserId, currentUserName);
+                result.kitDebitoResultado = osEstoqueSaidaAutomacaoService
+                        .debitarKitFcuComResultado(entity, currentUserId, currentUserName);
             } catch (Exception e) {
                 // Não propagar: a OS já foi atualizada e auditada. Apenas registra para suporte.
                 LOG.warnf(e, "OSService.update - kit FCU não baixado automaticamente (OS %s, FCU %s): %s",
@@ -1140,6 +1137,33 @@ public class OSService {
         }
         Integer uid = currentUserId != null ? currentUserId.intValue() : null;
         tarefaDadoTecnicoService.replaceParaOs(osId, dto.tarefasDadosTecnicos, uid);
+    }
+
+    /** Suprimento / Admin / Diretor: autorizados a decidir e executar débito do kit FCU. */
+    private boolean podeControlarDebitoEstoqueOs() {
+        if (usuarioDebito.getUserId() == null) return false;
+        Usuario u = Usuario.findById(usuarioDebito.getUserId());
+        if (u == null) {
+            return false;
+        }
+        return usuarioPerfisDebito.efetivos(u).stream()
+                .anyMatch(p -> Set.of("ADMIN", "ADMINISTRADOR", "DIRETOR", "SUPRIMENTO").contains(p.getCodigo()));
+    }
+
+    /**
+     * Debita o kit FCU da OS sob demanda (acesso posterior do Suprimento).
+     */
+    @Transactional
+    public com.aerosuite.dto.KitFcuDebitoResultadoDto debitarKitEstoqueOs(Long osId) {
+        if (!podeControlarDebitoEstoqueOs()) {
+            throw new ForbiddenException(
+                    "Apenas Suprimento, Administrador ou Diretor podem debitar o kit FCU no estoque.");
+        }
+        OS entity = OS.findById(osId);
+        if (entity == null) {
+            throw new NotFoundException("OS with id " + osId + " not found");
+        }
+        return osEstoqueSaidaAutomacaoService.debitarKitFcuComResultado(entity, currentUserId, currentUserName);
     }
 
     private void attachTrocasToDto(OSDto dto, Long osId) {

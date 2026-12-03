@@ -24,7 +24,7 @@ public class TicketEmailDigestScheduler {
     @ConfigProperty(name = "aero.suite.ticket.digest.enabled", defaultValue = "true")
     boolean enabled;
 
-    @Scheduled(cron = "${aero.suite.ticket.digest.cron:0 0 8 * * ?}")
+    @Scheduled(cron = "${aero.suite.ticket.digest.cron:0 0 8 * * ?}", skipExecutionIf = com.aerosuite.config.InactiveRelease.class)
     void dailyDigest() {
         if (!enabled) {
             return;

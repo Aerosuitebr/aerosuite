@@ -18,7 +18,12 @@
     {{ erroResumo }} <button type="button" class="pn-link" (click)="carregarResumo()">Tentar novamente</button>
   </div>
   <ng-container *ngIf="!carregandoResumo && !erroResumo">
-    <p *ngIf="!resumo.length" class="pn-vazio">Nenhum PN com ferramentas vinculadas.</p>
+    <div *ngIf="!resumo.length" class="pn-vazio pn-vazio--ilustrado" role="status">
+      <i class="pi pi-link" aria-hidden="true"></i>
+      <strong>Nenhuma relação PN cadastrada</strong>
+      <p>Vincule ferramentas aos PNs para planejar retiradas por artigo.</p>
+      <button *ngIf="podeEditar" type="button" class="pn-link" (click)="abrir()">Vincular ferramenta</button>
+    </div>
     <div *ngIf="resumo.length" class="pn-barra-central">
       <label class="pn-campo pn-busca-central">
         <span>Buscar vínculos</span>

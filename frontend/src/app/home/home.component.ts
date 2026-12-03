@@ -2,7 +2,7 @@ import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from '@angula
 import { CommonModule } from '@angular/common';
 import { RouterModule, NavigationEnd, Router } from '@angular/router';
 import { ChartModule } from 'primeng/chart';
-import { catchError, filter, forkJoin, of, Subscription } from 'rxjs';
+import { catchError, filter, forkJoin, of, Subscription, timer, timeout } from 'rxjs';
 import { HomeDashboardService } from '../core/home-dashboard.service';
 import { ConformidadeSgqService, ConformidadePainelItem } from '../core/conformidade-sgq.service';
 import { AuthService } from '../auth/auth.service';
@@ -11,7 +11,7 @@ import { OSService, OS, OsPainelResumo } from '../core/os.service';
 import { TranslatePipe } from '../core/translate.pipe';
 import { TranslationService } from '../core/translation.service';
 import { LocaleCurrencyService } from '../core/locale/locale-currency.service';
-import { BrandStackComponent } from '../shared/brand-stack/brand-stack.component';
+import { OperationalCockpitComponent } from './operational-cockpit.component';
 
 interface HomeKpiCard {
   labelKey: string;
@@ -35,27 +35,16 @@ interface HomeQuickAction {
 @Component({
   standalone: true,
   selector: 'app-home',
-  imports: [CommonModule, RouterModule, TranslatePipe, ChartModule, BrandStackComponent],
+  imports: [CommonModule, RouterModule, TranslatePipe, ChartModule, OperationalCockpitComponent],
   template: `
     <div class="home-container">
       <div class="home-content-shell">
-      <header class="home-hero">
-        <div class="home-hero__cluster">
-          <div class="home-hero__mark" [attr.aria-label]="'home.brand.aria' | translate">
-            <app-brand-stack surface="dark" size="home-hero" [showWordmark]="false" />
-          </div>
-          <div class="home-hero__rail" aria-hidden="true"></div>
-          <div class="home-hero__body">
-            <p class="home-hero__welcome">
-              {{ 'home.hero.hello' | translate }}
-              <span class="home-hero__welcome-name">{{ welcomeUserName }}</span>
-            </p>
-            <h1 class="home-hero__title">{{ 'home.pageTitle' | translate }}</h1>
-            <p class="home-hero__lead">{{ 'home.hero.lead' | translate }}</p>
-          </div>
-        </div>
-        <p class="home-hero__tagline">{{ 'login.tagline' | translate }}</p>
-      </header>
+      <app-operational-cockpit
+        [osResumo]="cockpitOsResumo"
+        [alertas]="cockpitAlertas"
+        [recentOs]="recentOs"
+        [podeVerQualidade]="userHasConformidadeKpi()"
+        [carregandoResumo]="loadingAlerts" />
 
       <section class="home-kpis" [attr.aria-label]="'home.aria.panel' | translate">
         <a
@@ -178,11 +167,6 @@ export class HomeComponent implements OnInit, OnDestroy {
 
   private routerSubscription?: Subscription;
 
-  get welcomeUserName(): string {
-    const nome = this.authService.getCurrentUser()?.nome?.trim();
-    return nome || this.i18n.translate('home.hero.userFallback');
-  }
-
   readonly kpiCards: HomeKpiCard[] = [
     {
       labelKey: 'home.kpi.catalog',
@@ -290,6 +274,10 @@ export class HomeComponent implements OnInit, OnDestroy {
 
   recentOs: OS[] = [];
   alertItems: ConformidadePainelItem[] = [];
+  cockpitOsResumo: OsPainelResumo | null = null;
+  cockpitAlertas: ConformidadePainelItem[] | null = null;
+  private cockpitRefresh?: Subscription;
+  private dashboardSummaryRequest?: Subscription;
 
   osChartData: Record<string, unknown> | null = null;
   osChartOptions: Record<string, unknown> = {};
@@ -302,6 +290,7 @@ export class HomeComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.buildChartOptions();
     this.loadDashboard();
+    this.cockpitRefresh = timer(60_000, 60_000).subscribe(() => this.loadAlertsAndChart(false));
     this.routerSubscription = this.router.events
       .pipe(filter((event) => event instanceof NavigationEnd))
       .subscribe((event) => {
@@ -314,6 +303,8 @@ export class HomeComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.routerSubscription?.unsubscribe();
+    this.cockpitRefresh?.unsubscribe();
+    this.dashboardSummaryRequest?.unsubscribe();
   }
 
   userHasConformidadeKpi(): boolean {
@@ -379,20 +370,23 @@ export class HomeComponent implements OnInit, OnDestroy {
       });
   }
 
-  private loadAlertsAndChart(): void {
-    this.loadingAlerts = true;
+  private loadAlertsAndChart(showLoading = true): void {
+    this.dashboardSummaryRequest?.unsubscribe();
+    this.loadingAlerts = showLoading;
     const user = this.authService.getCurrentUser();
     const canOs = passesPermissaoRota(user, { funcionalidadesAny: ['ORDEM_SERVICO'] });
     const canSgq = this.userHasConformidadeKpi();
 
     const osPainel$ = canOs
-      ? this.osService.painelResumo().pipe(catchError(() => of(null)))
+      ? this.osService.painelResumo().pipe(timeout(12_000), catchError(() => of(null)))
       : of(null);
     const painel$ = canSgq
-      ? this.conformidadeSgq.painel(60).pipe(catchError(() => of(null)))
+      ? this.conformidadeSgq.painel(60).pipe(timeout(12_000), catchError(() => of(null)))
       : of(null);
 
-    forkJoin({ osPainel: osPainel$, painel: painel$ }).subscribe(({ osPainel, painel }) => {
+    this.dashboardSummaryRequest = forkJoin({ osPainel: osPainel$, painel: painel$ }).subscribe(({ osPainel, painel }) => {
+      this.cockpitOsResumo = osPainel;
+      this.cockpitAlertas = painel?.itens ?? (painel ? [] : null);
       if (osPainel) {
         this.applyOsChart(osPainel);
       } else {

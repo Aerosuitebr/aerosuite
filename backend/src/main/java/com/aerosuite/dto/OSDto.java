@@ -110,6 +110,8 @@ public class OSDto {
      */
     public Boolean temDeficitKitFcu;
 
+    public KitFcuDebitoResultadoDto kitDebitoResultado;
+
     /** CRS / liberação para serviço (somente leitura na listagem e detalhe). */
     public Boolean crsEmitido;
     public LocalDateTime crsEmitidoEm;

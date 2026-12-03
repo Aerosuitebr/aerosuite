@@ -58,7 +58,7 @@ public class MarketingWhatsAppSessionService {
             qr = firstNonBlank(connect.base64, connect.code);
             state = firstNonBlank(state, "connecting");
         }
-        return new SessionView(true, instance, state, qr, null);
+        return new SessionView(true, instance, state, qr, null, true);
     }
 
     public SessionView status(String sessionKey) {
@@ -73,7 +73,7 @@ public class MarketingWhatsAppSessionService {
             EvolutionConnectResponse connect = httpClient.connectInstance(instance);
             qr = firstNonBlank(connect.base64, connect.code);
         }
-        return new SessionView(true, instance, firstNonBlank(state, "connecting"), qr, null);
+        return new SessionView(true, instance, firstNonBlank(state, "connecting"), qr, null, true);
     }
 
     public SendResult sendAndDisconnect(String sessionKey, ContactRequest request) {
@@ -87,7 +87,7 @@ public class MarketingWhatsAppSessionService {
         }
 
         String token = resolveToken(instance);
-        String message = buildMessage(request);
+        String message = request.message() == null ? buildMessage(request) : request.message();
         httpClient.sendText(
                 instance,
                 token,
@@ -179,6 +179,10 @@ public class MarketingWhatsAppSessionService {
         if (clean(request.company()).length() > 120 || clean(request.interest()).length() > 500) {
             throw new IllegalArgumentException("Dados de contato excedem o limite permitido.");
         }
+        if (request.message() != null && (request.message().isBlank() || request.message().length() > 1500
+                || !request.message().equals(clean(request.message())))) {
+            throw new IllegalArgumentException("Informe uma mensagem válida de até 1.500 caracteres.");
+        }
     }
 
     static String instanceName(String sessionKey) {
@@ -246,10 +250,15 @@ public class MarketingWhatsAppSessionService {
         }
     }
 
-    public record ContactRequest(String name, String company, String interest) {}
+    public record ContactRequest(String name, String company, String interest, String message) {
+        public ContactRequest(String name, String company, String interest) {
+            this(name, company, interest, null);
+        }
+    }
 
     public record SessionView(
-            boolean configured, String instance, String state, String qr, String error) {}
+            boolean configured, String instance, String state, String qr, String error,
+            boolean editableMessage) {}
 
     public record SendResult(
             boolean sent, boolean disconnected, String state, String qr, String error) {}

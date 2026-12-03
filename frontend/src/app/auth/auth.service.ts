@@ -286,6 +286,11 @@ export class AuthService {
     return this.currentUserSubject.value;
   }
 
+  podeControlarDebitoEstoqueOs(): boolean {
+    const codigo = this.getCurrentUser()?.perfil?.codigo?.trim().toUpperCase();
+    return !!codigo && ['ADMIN', 'ADMINISTRADOR', 'DIRETOR', 'SUPRIMENTO'].includes(codigo);
+  }
+
   /** Suprimento, Administrador ou Diretor podem marcar coluna Pago nos itens da Solicitação de Troca Eventual na OS. */
   podeMarcarPagoTrocasOs(): boolean {
     const c = this.getCurrentUser()?.perfil?.codigo?.trim()?.toUpperCase();

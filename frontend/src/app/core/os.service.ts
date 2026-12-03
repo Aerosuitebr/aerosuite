@@ -123,6 +123,8 @@ export interface OS {
    * Default na abertura: true ("Não atualizar Estoque").
    */
   naoAtualizarEstoque?: boolean;
+  /** Resultado do débito do kit (quando executado no save). */
+  kitDebitoResultado?: KitFcuDebitoResultado;
   mecanicoResponsavelId?: number | null;
   mecanicoResponsavelNome?: string | null;
   mecanicoAtribuidoPorId?: number | null;
@@ -185,6 +187,32 @@ export interface KitFcuDeficitPreview {
   temDeficit: boolean;
   quantidadeItensFaltantes: number;
   itens: KitFcuDeficitItem[];
+}
+
+/** Linha do resultado da baixa automática do kit FCU. */
+export interface KitFcuDebitoItem {
+  produtoCatalogoId?: number;
+  productPn?: string;
+  productName?: string;
+  quantidadeSolicitada: number;
+  quantidadeDebitada: number;
+  quantidadePendente: number;
+  status?: 'DEBITADO_TOTAL' | 'DEBITADO_PARCIAL' | 'SEM_ESTOQUE' | 'JA_DEBITADO_ANTERIORMENTE' | string;
+  statusLabel?: string;
+}
+
+/** Resultado da baixa automática do kit FCU. */
+export interface KitFcuDebitoResultado {
+  osId?: number;
+  fcuId?: number;
+  sucesso: boolean;
+  mensagem?: string;
+  quantidadeItens: number;
+  quantidadeItensDebitadosTotal: number;
+  quantidadeItensParciais: number;
+  quantidadeItensSemEstoque: number;
+  quantidadeItensJaDebitados: number;
+  itens: KitFcuDebitoItem[];
 }
 
 export interface Page<T> { 
@@ -289,6 +317,11 @@ export class OSService {
   /** Itens de déficit registrados no momento em que a OS foi salva (modal da listagem). */
   listKitFcuDeficit(osId: number) {
     return this.http.get<KitFcuDeficitItem[]>(`${this.base}/${osId}/kit-fcu-deficit`);
+  }
+
+  /** Debita o kit FCU da OS (Suprimento / Admin / Diretor). */
+  debitarKitEstoque(osId: number) {
+    return this.http.post<KitFcuDebitoResultado>(`${this.base}/${osId}/debitar-kit-estoque`, {});
   }
 
   listarMecanicos() {

@@ -2,7 +2,6 @@ import { Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule, AbstractControl, ValidationErrors } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
-import { HttpClient } from '@angular/common/http';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { PasswordModule } from 'primeng/password';
@@ -11,7 +10,6 @@ import { MessageModule } from 'primeng/message';
 import { ToastModule } from 'primeng/toast';
 import { MessageService } from 'primeng/api';
 import { AuthService } from '../auth.service';
-import { environment } from '../../../environments/environment';
 import { TranslatePipe } from '../../core/translate.pipe';
 import { TranslationService } from '../../core/translation.service';
 import { extractApiErrorMessage } from '../../core/backend-i18n-message.util';
@@ -56,13 +54,11 @@ export class SetupPasswordComponent implements OnInit {
   constructor(
     private fb: FormBuilder,
     private authService: AuthService,
-    private http: HttpClient,
     private router: Router,
     private route: ActivatedRoute,
     private messageService: MessageService
   ) {
     this.setupPasswordForm = this.fb.group({
-      currentPassword: ['', [Validators.required]],
       newPassword: ['', [Validators.required, passwordPolicyValidator()]],
       confirmPassword: ['', [Validators.required]]
     }, { validators: this.passwordMatchValidator });
@@ -125,35 +121,20 @@ export class SetupPasswordComponent implements OnInit {
   }
 
   onSubmit() {
-    if (this.setupPasswordForm.valid && this.token && this.userEmail) {
+    if (this.setupPasswordForm.valid && this.tokenValid && this.token && !this.loading) {
       this.loading = true;
       this.errorMessage = '';
       
-      const { currentPassword, newPassword } = this.setupPasswordForm.value;
-      
-      // Primeiro validar a senha atual
-      this.http.post(`${environment.apiUrl}/auth/validate-current-password`, {
-        email: this.userEmail,
-        currentPassword: currentPassword
-      }).subscribe({
+      const { newPassword } = this.setupPasswordForm.value;
+      this.authService.resetPassword(this.token, newPassword).subscribe({
         next: () => {
-          // Se senha atual é válida, fazer reset com token
-          this.authService.resetPassword(this.token, newPassword).subscribe({
-            next: (response) => {
-              this.loading = false;
-              this.passwordSetup = true;
-              toastKey(this.messageService, this.i18n, 'success', 'common.toast.success', 'auth.setup.toastSuccessDetail');
-            },
-            error: (error) => {
-              this.loading = false;
-              this.errorMessage = extractApiErrorMessage(error, this.i18n, 'auth.setup.errorSetup');
-              this.i18n.addToastLiteralDetail(this.messageService, 'error', 'common.toast.error', this.errorMessage);
-            }
-          });
+          this.loading = false;
+          this.passwordSetup = true;
+          toastKey(this.messageService, this.i18n, 'success', 'common.toast.success', 'auth.setup.toastSuccessDetail');
         },
         error: (error) => {
           this.loading = false;
-          this.errorMessage = extractApiErrorMessage(error, this.i18n, 'auth.setup.errorCurrentPassword');
+          this.errorMessage = extractApiErrorMessage(error, this.i18n, 'auth.setup.errorSetup');
           this.i18n.addToastLiteralDetail(this.messageService, 'error', 'common.toast.error', this.errorMessage);
         }
       });

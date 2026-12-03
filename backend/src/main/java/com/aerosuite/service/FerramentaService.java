@@ -67,7 +67,31 @@ public class FerramentaService {
             .filter(p->permissoes(p).contains(MEC)).map(p->Map.<String,Object>of("id",p.id,"nome",p.nome,"email",p.email)).toList();
         List<Map<String,Object>> ordens=OS.<OS>list("isActive = true and dataFechamento is null and dataConclusaoServ is null and (statusExecucao is null or statusExecucao <> 'FINALIZADA') order by idOs desc").stream()
             .map(o->{Map<String,Object> ordem=new LinkedHashMap<>();ordem.put("id",o.id);ordem.put("numero",o.idOs);ordem.put("descricao",Objects.toString(o.clienteNome,""));ordem.put("mecanicoResponsavelId",o.mecanicoResponsavelId);return ordem;}).toList();
-        return Map.of("pessoas",pessoas,"ordens",ordens,"laboratorios",FerramentaLaboratorio.listAll(),"permissoes",permissoes(u));
+        Map<String,Object> ctx=new LinkedHashMap<>();
+        ctx.put("pessoas",pessoas);
+        ctx.put("ordens",ordens);
+        ctx.put("laboratorios",FerramentaLaboratorio.listAll());
+        ctx.put("permissoes",permissoes(u));
+        ctx.put("secoes",listarSecoes());
+        return ctx;
+    }
+    public List<FerramentaSecao> listarSecoes() {
+        return FerramentaSecao.<FerramentaSecao>list("ativa = true order by nome");
+    }
+    @Transactional
+    public FerramentaSecao criarSecao(FerramentaSecao req, Usuario u) {
+        exigir(u, GESTAO);
+        if (req == null) throw new BadRequestException("Informe o nome da seção.");
+        String nome = texto(req.nome, "Nome da seção", 120);
+        if (FerramentaSecao.count("lower(nome) = ?1", nome.toLowerCase(Locale.ROOT)) > 0) {
+            throw new BadRequestException("Já existe uma seção com este nome.");
+        }
+        FerramentaSecao s = new FerramentaSecao();
+        s.nome = nome;
+        s.ativa = true;
+        s.criadaEm = agora();
+        s.persist();
+        return s;
     }
     public List<Item> itens() {
         Map<Long,FerramentaCustodia> custs=new HashMap<>();
@@ -78,9 +102,12 @@ public class FerramentaService {
         if(!osIds.isEmpty())for(Object[] row:em.createQuery("select o.id,o.idOs from OS o where o.id in :ids",Object[].class).setParameter("ids",osIds).getResultList())ordens.put((Long)row[0],String.valueOf(row[1]));
         Map<Long,String> laboratorios=new HashMap<>();
         for(Object[] row:em.createQuery("select c.ferramentaId,l.nome from FerramentaCalibracao c,FerramentaLaboratorio l where c.laboratorioId=l.id and c.status='EM_LABORATORIO'",Object[].class).getResultList())laboratorios.put((Long)row[0],(String)row[1]);
-        return Ferramenta.<Ferramenta>list("order by codigo").stream().map(f->item(f,custs.get(f.id),nomes,ordens,laboratorios)).toList();
+        Map<Long,String> secoes=new HashMap<>();
+        for(FerramentaSecao s:FerramentaSecao.<FerramentaSecao>listAll())secoes.put(s.id,s.nome);
+        return Ferramenta.<Ferramenta>list("order by codigo").stream().map(f->item(f,custs.get(f.id),nomes,ordens,laboratorios,secoes)).toList();
     }
-    private Item item(Ferramenta f,FerramentaCustodia c,Map<Integer,String> nomes,Map<Long,String> ordens,Map<Long,String> laboratorios) {
+    private Item item(Ferramenta f,FerramentaCustodia c,Map<Integer,String> nomes,Map<Long,String> ordens,Map<Long,String> laboratorios,Map<Long,String> secoes) {
+        if(f.secaoId!=null)f.secaoNome=secoes.get(f.secaoId);
         String restricao=restricao(f,null,agora());
         Long dias=f.exigeCalibracao && f.proximaCalibracao!=null ? java.time.temporal.ChronoUnit.DAYS.between(agora().toLocalDate(),f.proximaCalibracao) : null;
         String situacao=restricao!=null ? ("EM_LABORATORIO".equals(f.condicao)?"EM_LABORATORIO":"BLOQUEADA") : c==null?"DISPONIVEL":"EM_USO";
@@ -329,7 +356,7 @@ public class FerramentaService {
         Ferramenta f=id==null?new Ferramenta():ferramenta(id);
         if(!permissoes(u).contains(GESTAO) && (!Objects.equals(f.codigo,codigo) || !Objects.equals(f.descricao,req.descricao)
             || !Objects.equals(f.tipo,req.tipo) || !Objects.equals(f.marca,req.marca) || !Objects.equals(f.modelo,req.modelo)
-            || !Objects.equals(f.serie,req.serie) || !Objects.equals(f.posicao,req.posicao)))
+            || !Objects.equals(f.serie,req.serie) || !Objects.equals(f.posicao,req.posicao) || !Objects.equals(f.secaoId,req.secaoId)))
             throw new ForbiddenException("O acesso de calibração permite revisar apenas os parâmetros metrológicos.");
         boolean revisao=id!=null && (f.exigeCalibracao!=req.exigeCalibracao || !Objects.equals(f.intervalo,req.intervalo) || !Objects.equals(f.unidade,req.unidade) || !Objects.equals(f.criterio,req.criterio) || !Objects.equals(f.alertas,req.alertas));
         if(revisao){exigir(u,CAL);texto(justificativa,"Justificativa da revisão",2000);}
@@ -338,12 +365,16 @@ public class FerramentaService {
         texto(req.alertas,"Janelas de alerta",255);
         try {for(String a:req.alertas.split(",")){int n=Integer.parseInt(a.trim());if(n<0 || n>3650)throw new NumberFormatException();}}catch(Exception e){throw new BadRequestException("Alertas: informe dias separados por vírgula, por exemplo 30,15,7.");}
         if(req.exigeCalibracao)exigirCriterioDefinitivo(req.criterio);
+        if(req.secaoId==null)throw new BadRequestException("Selecione a seção do acervo.");
+        FerramentaSecao secao=FerramentaSecao.findById(req.secaoId);
+        if(secao==null || !secao.ativa)throw new BadRequestException("Seção inválida ou inativa.");
         String anterior="Intervalo "+f.intervalo+" "+f.unidade+"; controle "+f.exigeCalibracao+"; critério "+Objects.toString(f.criterio,"");
         if(id==null){f.codigo=codigo;f.criadaEm=agora();}else if(!codigo.equals(f.codigo))throw new BadRequestException("A identificação patrimonial não pode ser alterada.");
         f.descricao=texto(req.descricao,"Descrição",255);f.tipo=opcional(req.tipo,255);f.marca=opcional(req.marca,255);f.modelo=opcional(req.modelo,255);f.serie=opcional(req.serie,255);f.posicao=texto(req.posicao,"Posição",255);
+        f.secaoId=secao.id;f.secaoNome=secao.nome;
         f.exigeCalibracao=req.exigeCalibracao;f.intervalo=req.intervalo;f.unidade=req.unidade;f.alertas=req.alertas;f.criterio=req.criterio==null?null:req.criterio.trim();
         // Existing accepted deadlines are immutable: a longer interval never releases an expired instrument.
-        f.persist();em.flush();evento(f,null,u,id==null?"CADASTRO":"REVISAO_CADASTRO",anterior+" → "+f.intervalo+" "+f.unidade+". "+Objects.toString(justificativa,"Cadastro individual"));return f;
+        f.persist();em.flush();evento(f,null,u,id==null?"CADASTRO":"REVISAO_CADASTRO",anterior+" → "+f.intervalo+" "+f.unidade+". Seção "+secao.nome+". "+Objects.toString(justificativa,"Cadastro individual"));return f;
     }
     @Transactional public List<FerramentaMovimento> preparar(MovimentoRequest r,Usuario u) {
         exigir(u,ESTACAO);

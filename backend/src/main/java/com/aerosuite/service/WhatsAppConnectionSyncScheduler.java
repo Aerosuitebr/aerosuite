@@ -28,7 +28,7 @@ public class WhatsAppConnectionSyncScheduler {
     @ConfigProperty(name = "aero.suite.evolution.connection-sync.enabled", defaultValue = "true")
     boolean enabled;
 
-    @Scheduled(every = "20s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    @Scheduled(every = "20s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP, skipExecutionIf = com.aerosuite.config.InactiveRelease.class)
     void syncConnectingTenants() {
         if (!enabled || !platformConfig.isConfigured()) {
             return;

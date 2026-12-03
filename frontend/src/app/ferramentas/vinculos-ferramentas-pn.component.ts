@@ -1,5 +1,5 @@
 import { CommonModule } from '@angular/common';
-import { Component, Input, OnDestroy, OnInit, inject } from '@angular/core';
+import { Component, EventEmitter, Input, Output, OnDestroy, OnInit, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
@@ -27,6 +27,7 @@ export class VinculosFerramentasPnComponent implements OnInit, OnDestroy {
   }
   get itens() { return this.acervo; }
   @Input() central = false;
+  @Output() resumoAtualizado = new EventEmitter<ResumoVinculoPn[]>();
   @Input() podeEditar = true;
   private readonly api = inject(FerramentasService);
   private buscaPn?: Subscription;
@@ -142,10 +143,11 @@ export class VinculosFerramentasPnComponent implements OnInit, OnDestroy {
     this.consultaResumo = this.api.get<ResumoVinculoPn[]>('/plano-pn/vinculos').subscribe({
       next: resumo => {
         this.resumo = resumo;
+        this.resumoAtualizado.emit(resumo);
         this.carregandoResumo = false;
       },
-      error: err => {
-        this.erroResumo = err.error?.message || 'Não foi possível carregar os vínculos.';
+      error: () => {
+        this.erroResumo = 'Não foi possível carregar os vínculos.';
         this.carregandoResumo = false;
       }
     });
@@ -188,8 +190,8 @@ export class VinculosFerramentasPnComponent implements OnInit, OnDestroy {
       this.api.get<SugestaoPn[]>(`/plano-pn/catalogo?q=${encodeURIComponent(termo.trim())}`)
     )).subscribe({
       next: sugestoes => { this.sugestoes = sugestoes; this.buscando = false; },
-      error: err => {
-        this.erroBusca = err.error?.message || 'Não foi possível buscar os PNs.';
+      error: () => {
+        this.erroBusca = 'Não foi possível buscar os PNs.';
         this.buscando = false;
       }
     });
@@ -208,8 +210,8 @@ export class VinculosFerramentasPnComponent implements OnInit, OnDestroy {
     this.carregando = true;
     this.consultaPlano = this.api.planoPn(this.pn).subscribe({
       next: plano => { this.aplicarPlano(plano); this.carregando = false; },
-      error: err => {
-        this.erro = err.error?.message || 'Não foi possível consultar o PN.';
+      error: () => {
+        this.erro = 'Não foi possível consultar o PN.';
         this.carregando = false;
       }
     });
@@ -309,8 +311,8 @@ export class VinculosFerramentasPnComponent implements OnInit, OnDestroy {
       this.aviso = `Vínculos de ${plano.pn} salvos.`;
       this.aberto = false;
       if (this.central) this.carregarResumo();
-    } catch (err: any) {
-      this.erro = err.error?.message || 'Não foi possível salvar os vínculos.';
+    } catch {
+      this.erro = 'Não foi possível salvar os vínculos.';
     } finally {
       this.salvando = false;
     }

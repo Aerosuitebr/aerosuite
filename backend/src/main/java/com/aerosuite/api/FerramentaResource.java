@@ -54,6 +54,8 @@ public class FerramentaResource {
         return executar(() -> service.prepararSolicitacaoPn(id, pedido, usuario()));
     }
     @GET @Path("/contexto") public Response contexto(){return executar(()->service.contexto(usuario()));}
+    @GET @Path("/secoes") public Response listarSecoes(){return executar(()->{usuario();return service.listarSecoes();});}
+    @POST @Path("/secoes") public Response criarSecao(FerramentaSecao secao){return executar(()->service.criarSecao(secao,usuario()));}
     @GET @Path("/terminal") public Response terminal(){return executar(()->{usuario();var info=terminal.info();if(info.vinculada())estacoes.registrarPresenca(info.terminalId(),null,headers.getHeaderString("User-Agent"));return info;});}
     @POST @Path("/terminal/pareamento") public Response pareamento(){return executar(()->{usuario();return estacoes.solicitar(headers.getHeaderString("X-Terminal-Id"),null,headers.getHeaderString("User-Agent"));});}
     @GET public Response listar(){return executar(()->{usuario();return service.itens();});}

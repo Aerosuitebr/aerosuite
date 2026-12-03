@@ -53,6 +53,7 @@ public abstract class OSMapper {
     @Mapping(target = "solicitacaoTrocasItens", ignore = true)
     @Mapping(target = "tarefasDadosTecnicos", ignore = true)
     @Mapping(target = "crsEmitido", ignore = true)
+    @Mapping(target = "kitDebitoResultado", ignore = true)
     public abstract OSDto toDto(OS entity);
 
     @AfterMapping

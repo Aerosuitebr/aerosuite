@@ -1,6 +1,7 @@
 package com.aerosuite.api;
 
 import org.jboss.logging.Logger;
+import com.aerosuite.audit.AuditoriaUsuarioContext;
 import com.aerosuite.dto.*;
 import com.aerosuite.i18n.ApiI18nMessages;
 import com.aerosuite.p1.TenantFeatureCodes;
@@ -12,6 +13,8 @@ import com.aerosuite.service.EstoqueService;
 import com.aerosuite.service.ItemRastreioService;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.*;
+import jakarta.ws.rs.core.Context;
+import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 import jakarta.ws.rs.core.StreamingOutput;
@@ -28,6 +31,7 @@ import java.util.Map;
 @Consumes(MediaType.APPLICATION_JSON)
 @RequiresFuncionalidades(anyCodigoStartingWith = {"ESTOQUE"})
 public class EstoqueResource {
+    @Inject com.aerosuite.security.InternalUserContext estoqueUsuario;
 
     private static final Logger LOG = Logger.getLogger(EstoqueResource.class);
     
@@ -893,6 +897,102 @@ public class EstoqueResource {
         } catch (Exception e) {
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
                     .entity(Map.of("error", e.getMessage()))
+                    .build();
+        }
+    }
+
+    /**
+     * Listagem agrupada (accordion): kit FCU = 1 linha por OS; demais = unitário.
+     */
+    @GET
+    @Path("/movimentacoes/agrupadas")
+    public Response listarMovimentacoesAgrupadas(
+            @QueryParam("page") @DefaultValue("0") int page,
+            @QueryParam("size") @DefaultValue("20") int size,
+            @QueryParam("itemId") Long itemId,
+            @QueryParam("tipo") String tipo,
+            @QueryParam("partNumber") String partNumber,
+            @QueryParam("dataInicio") LocalDate dataInicio,
+            @QueryParam("dataFim") LocalDate dataFim) {
+        try {
+            PageResponse<MovimentacaoGrupoDto> pg = service.listarMovimentacoesAgrupadas(
+                    page, size, itemId, tipo, partNumber, dataInicio, dataFim);
+            return Response.ok(Map.of(
+                    "content", pg.items,
+                    "page", pg.page,
+                    "size", pg.size,
+                    "totalElements", pg.totalElements,
+                    "totalPages", pg.totalPages
+            )).build();
+        } catch (Exception e) {
+            e.printStackTrace();
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity(Map.of("error", e.getMessage()))
+                    .build();
+        }
+    }
+
+    /**
+     * Detalhe do grupo de débito kit FCU vinculado a uma movimentação (para modal de estorno).
+     */
+    @GET
+    @Path("/movimentacoes/{id}/grupo-debito-kit")
+    public Response grupoDebitoKitPorMovimentacao(@PathParam("id") Long id) {
+        try {
+            return Response.ok(service.obterGrupoDebitoKitPorMovimentacao(id)).build();
+        } catch (NotFoundException e) {
+            return Response.status(Response.Status.NOT_FOUND)
+                    .entity(Map.of("error", true, "message", e.getMessage()))
+                    .build();
+        } catch (BadRequestException e) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(Map.of("error", true, "message", e.getMessage()))
+                    .build();
+        } catch (Exception e) {
+            e.printStackTrace();
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity(Map.of("error", true, "message", e.getMessage()))
+                    .build();
+        }
+    }
+
+    /**
+     * Estorna o débito de kit FCU de uma OS (Suprimento / Admin / Diretor).
+     * Devolve quantidades aos itens e registra auditoria + movimentações DEVOLUCAO.
+     */
+    @POST
+    @Path("/movimentacoes/kit-os/{osId}/estornar")
+    public Response estornarDebitoKitOs(
+            @PathParam("osId") Long osId,
+            EstornarKitDebitoRequest body,
+            @HeaderParam("X-Forwarded-For") String forwardedFor,
+            @HeaderParam("X-Real-IP") String realIp,
+            @Context HttpHeaders headers) {
+        try {
+            AuditoriaUsuarioContext ctx = AuditoriaUsuarioContext.from(headers, forwardedFor, realIp);
+            Integer usuarioId = estoqueUsuario.getUserId();
+            Long uid = usuarioId == null ? null : usuarioId.longValue();
+            String motivo = body != null ? body.motivo : null;
+            EstornarKitDebitoResultadoDto result = service.estornarDebitoKitOs(
+                    osId, motivo, uid, estoqueUsuario.getNome(), estoqueUsuario.getEmail(), ctx.ip, ctx.userAgent);
+            return Response.ok(result).build();
+        } catch (ForbiddenException e) {
+            return Response.status(Response.Status.FORBIDDEN)
+                    .entity(Map.of("error", true, "message", e.getMessage()))
+                    .build();
+        } catch (BadRequestException e) {
+            return Response.status(Response.Status.BAD_REQUEST)
+                    .entity(Map.of("error", true, "message", e.getMessage()))
+                    .build();
+        } catch (NotFoundException e) {
+            return Response.status(Response.Status.NOT_FOUND)
+                    .entity(Map.of("error", true, "message", e.getMessage()))
+                    .build();
+        } catch (Exception e) {
+            e.printStackTrace();
+            return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
+                    .entity(Map.of("error", true, "message",
+                            e.getMessage() != null ? e.getMessage() : "Falha ao estornar kit"))
                     .build();
         }
     }

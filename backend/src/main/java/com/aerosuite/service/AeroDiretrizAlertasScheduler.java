@@ -41,7 +41,7 @@ public class AeroDiretrizAlertasScheduler {
     @ConfigProperty(name = "aero.suite.aero.alertas.enabled", defaultValue = "true")
     boolean enabled;
 
-    @Scheduled(cron = "0 0 7 * * ?")
+    @Scheduled(cron = "0 0 7 * * ?", skipExecutionIf = com.aerosuite.config.InactiveRelease.class)
     void dailyAlertas() {
         if (!enabled) {
             return;
