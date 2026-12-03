@@ -1,6 +1,10 @@
 name: Deploy Vultr production
 
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
   schedule:
     - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
@@ -15,7 +19,12 @@ concurrency:
 
 jobs:
   detect:
-    if: github.ref == 'refs/heads/master'
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.release.outputs.sha }}

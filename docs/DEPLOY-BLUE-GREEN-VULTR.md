@@ -1,6 +1,6 @@
 # Atualização automática em produção
 
-O GitHub Actions verifica a cada 15 minutos se o último commit de `master` passou pelo CI e difere do SHA em produção. O workflow **Deploy Vultr production** também aceita disparo manual e segue a mesma verificação.
+O GitHub Actions inicia **Deploy Vultr production** após o CI bem-sucedido de um push em `master`. Uma verificação agendada a cada 15 minutos oferece uma segunda oportunidade, e o workflow também aceita disparo manual. Em todos os casos, ele confirma que o último commit de `master` passou pelo CI e difere do SHA publicado antes de iniciar o deploy.
 
 ## Ativação inicial
 
