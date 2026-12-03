@@ -9,9 +9,9 @@ CREATE TABLE IF NOT EXISTS ferramenta_secao (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 INSERT INTO ferramenta_secao (tenant_id, nome, ativa)
-SELECT CAST(id AS CHAR), 'Geral', 1 FROM tenant
+SELECT CAST(id AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_0900_ai_ci, 'Geral', 1 FROM tenant
 UNION
-SELECT DISTINCT tenant_id, 'Geral', 1 FROM ferramenta;
+SELECT DISTINCT tenant_id COLLATE utf8mb4_0900_ai_ci, 'Geral', 1 FROM ferramenta;
 
 ALTER TABLE ferramenta
     ADD COLUMN secao_id BIGINT NULL AFTER posicao;
