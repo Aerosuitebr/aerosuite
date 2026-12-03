@@ -80,6 +80,7 @@ const MOCK_USER = {
     'ORDEM_SERVICO',
     'ESTOQUE_ITENS',
     'ESTOQUE_DASHBOARD',
+    'ESTOQUE_ENTRADA',
     'propostas-comerciais',
     'CONFIGURACOES',
     'ADMIN',
@@ -273,6 +274,13 @@ function mockApiBody(url, method) {
 
   if (u.includes('/estoque/saida/regras')) {
     return { status: 200, body: JSON.stringify({ exigeCertificadoPeca: false }) };
+  }
+
+  if (u.includes('/estoque/fornecedores') || u.includes('/estoque/invoices')) {
+    const content = u.includes('/estoque/fornecedores')
+      ? [{ id: 1, codigo: 'F-001', razaoSocial: 'Fornecedor A11y' }]
+      : [];
+    return { status: 200, body: JSON.stringify({ content, totalElements: content.length, totalPages: 1 }) };
   }
 
   if (u.includes('fcu-assembly') || (u.includes('/fcu') && u.includes('assembly'))) {
@@ -835,6 +843,22 @@ async function testF7(page) {
   return `${dropdownCount} dropdown(s); foco em combobox testável`;
 }
 
+async function testEntradaMercadoria(page) {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(`${BASE_URL}estoque/entrada`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+  try {
+    await page.waitForSelector('app-entrada-mercadoria form', { timeout: 15000 });
+  } catch (error) {
+    throw new Error(`${error.message} (${page.url()}) ${errors.join('; ')}`);
+  }
+  const trigger = 'app-entrada-mercadoria #fornecedor .p-dropdown-trigger';
+  await page.waitForSelector(trigger, { visible: true, timeout: 10000 });
+  await page.click(trigger);
+  await page.waitForSelector('app-entrada-mercadoria #fornecedor [aria-expanded="true"]', { timeout: 5000 });
+  return 'a entrada abre e o seletor de fornecedor responde';
+}
+
 async function testF8(page) {
   await page.goto(`${BASE_URL}estoque/itens`, { waitUntil: 'networkidle0', timeout: 90000 });
   await waitForApp(page);
@@ -995,6 +1019,7 @@ async function main() {
     ['F6', testF6],
     ['F7', testF7],
     ['F8', testF8],
+    ['entrada-mercadoria', testEntradaMercadoria],
     ['F9', testF9],
     ['F10', testF10],
     ['F11', testF11],
