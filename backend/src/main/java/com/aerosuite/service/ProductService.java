@@ -5,6 +5,7 @@ import com.aerosuite.i18n.ApiI18nMessages;
 import com.aerosuite.domain.TenantConstants;
 
 import com.aerosuite.domain.Product;
+import com.aerosuite.domain.Fabricante;
 import com.aerosuite.dto.ProductDto;
 import com.aerosuite.mapping.ProductMapper;
 import com.aerosuite.util.CodigoBarrasUtil;
@@ -147,6 +148,101 @@ public class ProductService {
     private static final int MAX_DESCRIPTION_LEN = 1000;
     private static final int MAX_LOCAL_LEN = 100;
     private static final Pattern PN_PATTERN = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9._-]*$");
+    private static final int MAX_IMPORT_ROWS = 500;
+
+    public record ImportRow(String pn, String description, String manufacturer) {}
+
+    public record ImportReview(ImportRow row, Integer manufacturerId, List<String> issues) {}
+
+    public List<ImportReview> reviewImport(List<ImportRow> rows) {
+        if (rows == null || rows.isEmpty() || rows.size() > MAX_IMPORT_ROWS || rows.stream().anyMatch(Objects::isNull)) {
+            throw new BadRequestException();
+        }
+
+        List<ImportRow> normalized = rows.stream().map(row -> new ImportRow(
+                cleanImportValue(row.pn()), cleanImportValue(row.description()), cleanImportValue(row.manufacturer())))
+                .toList();
+        Map<String, Integer> pnOccurrences = new HashMap<>();
+        Map<String, Integer> barcodeOccurrences = new HashMap<>();
+        Set<String> manufacturerNames = new HashSet<>();
+        for (ImportRow row : normalized) {
+            if (validImportPn(row.pn())) {
+                pnOccurrences.merge(importKey(row.pn()), 1, Integer::sum);
+                barcodeOccurrences.merge(CodigoBarrasUtil.gerarCodigoBarrasPorPn(row.pn()), 1, Integer::sum);
+            }
+            if (!row.manufacturer().isEmpty() && row.manufacturer().length() <= 255) {
+                manufacturerNames.add(importKey(row.manufacturer()));
+            }
+        }
+
+        Set<String> existingPns = new HashSet<>();
+        Set<String> existingBarcodes = new HashSet<>();
+        if (!pnOccurrences.isEmpty()) {
+            List<Product> existing = Product.list("lower(trim(productpn)) in ?1 or codigoBarras in ?2",
+                    pnOccurrences.keySet(), barcodeOccurrences.keySet());
+            for (Product product : existing) {
+                existingPns.add(importKey(cleanImportValue(product.productpn)));
+                existingBarcodes.add(product.codigoBarras);
+            }
+        }
+
+        Map<String, List<Fabricante>> manufacturers = new HashMap<>();
+        if (!manufacturerNames.isEmpty()) {
+            List<Fabricante> active = Fabricante.list("isActive = true and lower(trim(nome)) in ?1", manufacturerNames);
+            for (Fabricante manufacturer : active) {
+                manufacturers.computeIfAbsent(importKey(manufacturer.nome.trim()), key -> new ArrayList<>()).add(manufacturer);
+            }
+        }
+
+        return normalized.stream().map(row -> {
+            List<String> issues = new ArrayList<>();
+            String pn = importKey(row.pn());
+            if (row.pn().isEmpty()) {
+                issues.add("missingPn");
+            } else if (!validImportPn(row.pn())) {
+                issues.add("invalidPn");
+            } else {
+                String barcode = CodigoBarrasUtil.gerarCodigoBarrasPorPn(row.pn());
+                if (pnOccurrences.get(pn) > 1) issues.add("duplicateFile");
+                if (existingPns.contains(pn)) issues.add("duplicateCatalog");
+                else if (existingBarcodes.contains(barcode) || barcodeOccurrences.get(barcode) > pnOccurrences.get(pn)) {
+                    issues.add("barcodeConflict");
+                }
+            }
+            if (row.description().isEmpty()) issues.add("missingDescription");
+            else if (row.description().length() > MAX_NAME_LEN) issues.add("longDescription");
+            List<Fabricante> matches = manufacturers.getOrDefault(importKey(row.manufacturer()), List.of());
+            if (row.manufacturer().isEmpty()) issues.add("missingManufacturer");
+            else if (matches.isEmpty()) issues.add("unknownManufacturer");
+            else if (matches.size() > 1) issues.add("ambiguousManufacturer");
+            return new ImportReview(row, matches.size() == 1 ? matches.get(0).id : null, issues);
+        }).toList();
+    }
+
+    @Transactional
+    public List<ImportReview> importProducts(List<ImportRow> rows) {
+        List<ImportReview> review = reviewImport(rows);
+        if (review.stream().anyMatch(row -> !row.issues().isEmpty())) return review;
+        for (ImportReview item : review) {
+            ImportRow row = item.row();
+            create(new ProductDto(null, row.description(), 0, row.description(), BigDecimal.ZERO,
+                    row.pn(), 0, "ATIVO", null, null, item.manufacturerId(), null, null,
+                    null, true, null, null));
+        }
+        return review;
+    }
+
+    private static boolean validImportPn(String pn) {
+        return pn.length() <= MAX_PN_LEN && PN_PATTERN.matcher(pn).matches();
+    }
+
+    private static String cleanImportValue(String value) {
+        return value == null ? "" : value.strip();
+    }
+
+    private static String importKey(String value) {
+        return value.toLowerCase(Locale.ROOT);
+    }
 
     private void assertValidProductPn(String pn) {
         if (pn == null || pn.isBlank()) {

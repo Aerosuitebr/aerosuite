@@ -31,6 +31,7 @@ import { environment } from '../../environments/environment';
 import { normalizeDateSearchTerm } from '../core/br-input.util';
 import { DEFAULT_LIST_PAGE_SIZE, LIST_ROWS_PER_PAGE_OPTIONS } from '../core/list-pagination.constants';
 import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } from '../core/lazy-list-pagination.helper';
+import { ProductImportComponent } from './product-import.component';
 // import { PageHelpComponent } from '../shared/page-help/page-help.component';
 
 @Component({
@@ -56,7 +57,8 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
     LocaleMoneyPipe,
     BarcodeSvgComponent,
     ListDataStatesComponent,
-    PageHeroComponent
+    PageHeroComponent,
+    ProductImportComponent
     // PageHelpComponent - Temporariamente removido para resolver erro de bundle
   ],
   template: `
@@ -68,6 +70,8 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
         titleIcon="pi-box"
         [hasActions]="true">
         <div actions class="header-actions">
+          <button pButton type="button" class="p-button-outlined" icon="pi pi-file-import"
+                  [label]="'products.import.title' | translate" (click)="showProductImport = true"></button>
           <button
             pButton
             type="button"
@@ -78,6 +82,8 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
           </button>
         </div>
       </app-page-hero>
+      <app-product-import *ngIf="showProductImport"
+                          (closed)="showProductImport = false" (saved)="reload()" />
 
       <!-- Filters Section -->
       <div class="filters-section">
@@ -654,6 +660,7 @@ export class ProductListComponent implements OnInit, OnDestroy {
   statusFilter: 'true' | 'false' | 'all' = 'true';
   statusFilterOptions: { label: string; value: 'true' | 'false' | 'all' }[] = [];
   loading = true;
+  showProductImport = false;
   searching = false;
   editingRow: any = null;
   photoModalVisible = false;

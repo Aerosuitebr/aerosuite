@@ -24,6 +24,9 @@ export interface Product {
 }
 export interface Page<T> { items: T[]; totalElements: number; totalPages: number; page: number; size: number; sort?: string; }
 
+export interface ProductImportRow { pn: string; description: string; manufacturer: string; }
+export interface ProductImportReview { row: ProductImportRow; manufacturerId: number | null; issues: string[]; }
+
 @Injectable({ providedIn: 'root' })
 export class ProductService {
   private http = inject(HttpClient);
@@ -45,6 +48,12 @@ export class ProductService {
   update(id: number, body: any) { return this.http.put<Product>(`${this.base}/${id}`, body); }
   delete(id: number) { return this.http.put<Product>(`${this.base}/${id}`, { isActive: false }); }
   create(body: any) { return this.http.post<Product>(this.base, body); }
+  reviewImport(rows: ProductImportRow[]) {
+    return this.http.post<ProductImportReview[]>(`${this.base}/import/preview`, rows);
+  }
+  importProducts(rows: ProductImportRow[]) {
+    return this.http.post<{ created: number }>(`${this.base}/import`, rows);
+  }
   uploadPhoto(productId: number, files: File[]) {
     const formData = new FormData();
     const maxFiles = Math.min(files.length, 5);
