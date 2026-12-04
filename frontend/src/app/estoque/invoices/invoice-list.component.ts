@@ -281,7 +281,12 @@ import { DialogNoteFieldComponent } from '../../shared/dialog-note-field/dialog-
               </p-dropdown>
               <button *ngIf="!novoFornecedor" pButton type="button" icon="pi pi-plus" class="p-button-text supplier-shortcut"
                       [label]="'estoque.invoices.supplier.create' | translate" (click)="abrirCadastroFornecedor()"></button>
-              <div *ngIf="novoFornecedor as cadastro" class="invoice-supplier-form">
+              <section *ngIf="novoFornecedor as cadastro" class="invoice-supplier-form"
+                       aria-labelledby="invoice-supplier-form-title">
+                <h4 id="invoice-supplier-form-title" class="invoice-supplier-title">
+                  <i class="pi pi-truck" aria-hidden="true"></i>
+                  {{ 'estoque.invoices.supplier.create' | translate }}
+                </h4>
                 <label for="invoice-supplier-name">{{ 'estoque.invoices.supplier.name' | translate }} *</label>
                 <input id="invoice-supplier-name" pInputText [(ngModel)]="cadastro.razaoSocial"
                        maxlength="255" [disabled]="salvandoFornecedor">
@@ -297,7 +302,7 @@ import { DialogNoteFieldComponent } from '../../shared/dialog-note-field/dialog-
                           [disabled]="salvandoFornecedor || !cadastro.razaoSocial.trim() || !cadastro.paisOrigem"
                           [label]="'estoque.invoices.supplier.save' | translate" (click)="salvarFornecedorInvoice()"></button>
                 </div>
-              </div>
+              </section>
             </div>
             <div class="form-field">
               <label>{{ 'estoque.invoices.dialog.field.issueDate' | translate }}</label>
@@ -433,7 +438,39 @@ import { DialogNoteFieldComponent } from '../../shared/dialog-note-field/dialog-
   styles: [`
     :host { display: block; width: 100%; box-sizing: border-box; }
     .supplier-shortcut { align-self: start; }
-    .invoice-supplier-form { display: grid; gap: .55rem; padding: .75rem; border: 1px solid var(--surface-border, #cbd5e1); border-radius: .65rem; }
+    .invoice-supplier-form {
+      --supplier-bg: #e9f8f5;
+      --supplier-border: #9acfc4;
+      --supplier-accent: #087565;
+      --supplier-text: #164e45;
+      display: grid;
+      gap: .55rem;
+      min-width: 0;
+      margin-top: .25rem;
+      padding: .85rem;
+      border: 1px solid var(--supplier-border);
+      border-inline-start: 4px solid var(--supplier-accent);
+      border-radius: .65rem;
+      background: var(--supplier-bg);
+    }
+    :host-context(.dark-theme) .invoice-supplier-form,
+    :host-context([data-theme="dark"]) .invoice-supplier-form {
+      --supplier-bg: #142e2e;
+      --supplier-border: #33645e;
+      --supplier-accent: #55cbbb;
+      --supplier-text: #b9efe4;
+    }
+    .form-section .invoice-supplier-title {
+      display: flex;
+      align-items: center;
+      gap: .5rem;
+      margin: 0 0 .25rem;
+      padding: 0 0 .55rem;
+      border-bottom: 1px solid var(--supplier-border);
+      color: var(--supplier-text);
+    }
+    .form-section .invoice-supplier-title i { color: var(--supplier-accent); }
+    .invoice-supplier-form > label { color: var(--supplier-text); }
     .invoice-supplier-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .35rem; }
     .invoice-container { width: 100%; max-width: 100%; box-sizing: border-box; }
     
