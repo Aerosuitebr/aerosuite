@@ -5,6 +5,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 public class OSDto {
+    public com.aerosuite.domain.ItemInspecao[] checklistInspecao;
+    public String panesPiloto;
+    public String panesMecanico;
     public Boolean naoAtualizarEstoque;
     public long naoConformidadesTotal;
     public Boolean jaEditada;
