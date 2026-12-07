@@ -4,6 +4,7 @@ import { TranslationService } from '../../core/translation.service';
 import { escapeHtml } from '../../estoque/shared/etiqueta-padrao-100x45';
 import { getDefaultAppLogoUrlAbsolute } from '../../shared/constants/logo.constant';
 import { bustStaticAssetUrl } from '../../../environments/asset-cache-bust';
+import { categoriasInspecao, ItemChecklistInspecao } from '../../core/tipos-servico.service';
 
 export interface OsPrintData {
   idOs?: string | number | null;
@@ -31,6 +32,7 @@ export interface OsPrintData {
   obsIniServ?: string | null;
   obsConclusaoServ?: string | null;
   obsFimServ?: string | null;
+  checklistInspecao?: ItemChecklistInspecao[] | null;
 }
 
 export interface OsPrintLabels {
@@ -178,6 +180,34 @@ function infoItem(label: string, value: string, fullWidth = false): string {
   </div>`;
 }
 
+export function buildChecklistPrintSection(itens: readonly ItemChecklistInspecao[] | null | undefined): string {
+  if (!itens?.length) return '';
+  const concluidos = itens.filter(item => !!item.concluidoEm).length;
+  let numero = 0;
+  const grupos = categoriasInspecao.map(categoria => {
+    const grupo = itens.filter(item => item.categoria === categoria.id);
+    if (!grupo.length) return '';
+    const linhas = grupo.map(item => {
+      const responsavel = item.concluidoEm && item.concluidoPorNome
+        ? '<br><small>' + escapeHtml(item.concluidoPorNome) + '</small>'
+        : '';
+      const estado = item.concluidoEm ? '☑ Concluído' : '☐ Pendente';
+      return `<tr><td>${++numero}</td><td class="checklist-descricao">${escapeHtml(item.descricao)}</td>
+        <td class="checklist-estado">${estado}${responsavel}</td></tr>`;
+    }).join('');
+    return `<tbody><tr class="checklist-grupo"><th colspan="3" scope="rowgroup">${escapeHtml(categoria.nome)} ·
+      ${grupo.length} ${grupo.length === 1 ? 'item' : 'itens'}</th></tr>${linhas}</tbody>`;
+  }).join('');
+  return `<section class="checklist-print" aria-label="Checklist obrigatório">
+    <h2 class="section-title">Checklist obrigatório</h2>
+    <p class="checklist-progresso">${concluidos} de ${itens.length} ${itens.length === 1 ? 'item concluído' : 'itens concluídos'}</p>
+    <table class="checklist-tabela">
+      <thead><tr><th scope="col">Item</th><th scope="col">Descrição ou referência</th><th scope="col">Situação</th></tr></thead>
+      ${grupos}
+    </table>
+  </section>`;
+}
+
 function buildPrintStyles(primary: string, primaryDeep: string): string {
   return `
   @page { size: A4; margin: 1.5cm; }
@@ -240,6 +270,19 @@ function buildPrintStyles(primary: string, primaryDeep: string): string {
     text-align: center; font-size: 9pt; color: #666;
   }
   .no-break { page-break-inside: avoid; }
+  .checklist-print { margin-bottom: 25px; }
+  .checklist-print h2, .checklist-progresso { break-after: avoid; }
+  .checklist-progresso { margin-bottom: 8px; font-size: 10pt; font-weight: bold; }
+  .checklist-tabela { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 10pt; line-height: 1.35; }
+  .checklist-tabela thead { display: table-header-group; }
+  .checklist-tabela tr { break-inside: avoid; page-break-inside: avoid; }
+  .checklist-tabela th, .checklist-tabela td { text-align: left; vertical-align: top; border: 1px solid #cbd5e1; padding: 5px 7px; }
+  .checklist-tabela thead th { background: #e6edf5; }
+  .checklist-tabela thead th:first-child { width: 2.8rem; }
+  .checklist-tabela thead th:last-child { width: 8rem; }
+  .checklist-grupo { break-after: avoid; page-break-after: avoid; background: #f1f5f9; }
+  .checklist-descricao { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .checklist-estado { overflow-wrap: anywhere; }
   @media print {
     body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
     .print-section, .no-break { page-break-inside: avoid; }
@@ -357,6 +400,7 @@ export function buildOsPrintDocument(
     </div>
   </div>
 
+  ${buildChecklistPrintSection(os.checklistInspecao)}
   ${notesBlock}
 
   <div class="signature-section no-break">

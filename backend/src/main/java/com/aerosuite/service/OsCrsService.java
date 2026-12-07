@@ -90,6 +90,7 @@ public class OsCrsService {
         }
 
         OS os = tenantDataAccess.requireOS(osId);
+        OS.getEntityManager().refresh(os, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
         if (os.crsEmitidoEm != null) {
             throw new BadRequestException(ERROR_JA_EMITIDO);
         }
@@ -104,6 +105,7 @@ public class OsCrsService {
                 null);
         habilitacaoService.assertHabilitacaoValidaParaCrs(
                 internalUser.getUserId(), internalUser.getPerfilCodigo());
+        OsChecklistInspecao.exigirConcluido(os);
         operacaoProntidao.conferir(os.id, "ENTREGA");
         os.crsEmitidoEm = LocalDateTime.now();
         os.crsLiberadoPorUsuarioId =

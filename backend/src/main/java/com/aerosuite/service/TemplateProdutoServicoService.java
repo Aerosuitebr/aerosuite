@@ -116,7 +116,7 @@ public class TemplateProdutoServicoService {
         
         // Buscar nome do tipo de serviço
         if (dto.idTipoServico != null) {
-            TipoServico tipoServico = TipoServico.findById(dto.idTipoServico.longValue());
+            TipoServico tipoServico = TipoServico.buscarVisivel(dto.idTipoServico.intValue(), false);
             if (tipoServico != null) {
                 entity.tipoServicoNome = tipoServico.nome;
             }
@@ -140,7 +140,7 @@ public class TemplateProdutoServicoService {
         
         // Atualizar nome do tipo de serviço
         if (dto.idTipoServico != null) {
-            TipoServico tipoServico = TipoServico.findById(dto.idTipoServico.longValue());
+            TipoServico tipoServico = TipoServico.buscarVisivel(dto.idTipoServico.intValue(), false);
             if (tipoServico != null) {
                 entity.tipoServicoNome = tipoServico.nome;
             }

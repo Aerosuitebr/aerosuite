@@ -1,5 +1,6 @@
 import { Component, OnInit, OnDestroy, inject, ChangeDetectorRef, HostListener } from '@angular/core';
 import { OsExecucaoComponent } from './os-execucao.component';
+import { OsChecklistInspecaoComponent } from './os-checklist-inspecao.component';
 import { OsEtiquetaDialogComponent, EtiquetaOs } from './fluxo/os-etiqueta-dialog.component';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -33,7 +34,7 @@ import { FcuCompatService, Fcu } from '../core/fcu.service';
 import { FabricanteService } from '../core/fabricantes.service';
 import { AssociacaoFcuService, AssociacaoFcu } from '../core/associacao-fcu.service';
 import { OSFileService, OSFile, UploadProgress } from '../core/os-file.service';
-import { TipoServicoService, TipoServico } from '../core/tipos-servico.service';
+import { opcoesTipoServicoOs, TipoServicoService, TipoServico } from '../core/tipos-servico.service';
 import { PublicacaoTecnicaService, PublicacaoFcu } from '../core/publicacao-tecnica.service';
 import { PageHelpComponent } from '../shared/page-help/page-help.component';
 import { PageHeroComponent } from '../shared/page-hero/page-hero.component';
@@ -69,6 +70,7 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
   standalone: true,
   imports: [
     OsExecucaoComponent,
+    OsChecklistInspecaoComponent,
     OsEtiquetaDialogComponent,
     ListTableScrollDirective,
     CommonModule,
@@ -389,7 +391,9 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
         [resizable]="false"
         [focusTrap]="true"
         [closeOnEscape]="true"
+        appendTo="body"
         [style]="{width: '900px'}"
+        [breakpoints]="{'960px': '95vw'}"
         [header]="osModalHeader"
         (onHide)="closeOSModal()">
         
@@ -697,16 +701,20 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
                   <p-dropdown 
                     id="tipoServico"
                     formControlName="tipoServicoId"
-                    [options]="tipoServicoOptions"
-                    optionLabel="nome"
+                    [options]="tiposServicoDoFabricante"
+                    optionLabel="rotulo"
                     optionValue="id"
                     [placeholder]="'os.form.ph.serviceType' | translate"
                     [disabled]="isReadOnly"
                     [filter]="true"
-                    filterBy="nome"
+                    filterBy="rotulo"
                     class="form-input">
                   </p-dropdown>
                 </div>
+
+                <app-os-checklist-inspecao class="form-field full-width" *ngIf="checklistTipoSelecionado.length"
+                  [modo]="usandoChecklistSalvo ? 'consulta' : 'previa'" [itens]="checklistTipoSelecionado">
+                </app-os-checklist-inspecao>
 
                 <div class="form-field">
                   <label for="numOsOriginal" class="field-label">
@@ -1841,6 +1849,28 @@ export class OSListComponent implements OnInit, OnDestroy {
 
   // Tipo Serviço Options - carregado do backend
   tipoServicoOptions: TipoServico[] = [];
+
+  get tipoSelecionadoId(): number | null {
+    const id = this.osForm?.get('tipoServicoId')?.value;
+    return id == null ? null : Number(id);
+  }
+
+  get tiposServicoDoFabricante() {
+    const fabricanteId = this.osForm?.get('fabricanteId')?.value;
+    return opcoesTipoServicoOs(this.tipoServicoOptions, fabricanteId == null ? null : Number(fabricanteId),
+      this.tipoSelecionadoId);
+  }
+
+  get usandoChecklistSalvo(): boolean {
+    return this.tipoSelecionadoId != null && this.tipoSelecionadoId === this.currentOS?.tipoServicoId &&
+      this.currentOS.checklistInspecao != null;
+  }
+
+  get checklistTipoSelecionado() {
+    if (this.usandoChecklistSalvo) return this.currentOS?.checklistInspecao ?? [];
+    return this.tipoServicoOptions.find(tipo => tipo.id === this.tipoSelecionadoId)?.checklistObrigatorio ?? [];
+  }
+
 
   // Fabricante Options - carregado do backend para o select
   fabricanteOptions: { id: number; nome: string }[] = [];

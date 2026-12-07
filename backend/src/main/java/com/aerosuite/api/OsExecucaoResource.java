@@ -12,6 +12,14 @@ public class OsExecucaoResource {
     @Inject OsExecucaoService service;
     public record Encaminhar(Integer mecanicoId, String motivo) {}
     public record Execucao(String observacao) {}
+    @PUT @Path("/{id}/checklist-inspecao")
+    public OSDto marcarChecklist(@PathParam("id") Long id, OsExecucaoService.MarcacaoChecklist body) {
+        return service.marcarChecklist(id, body);
+    }
+    @PUT @Path("/{id}/panes")
+    public OSDto salvarPanes(@PathParam("id") Long id, OsExecucaoService.Panes body) {
+        return service.salvarPanes(id, body);
+    }
     @GET @Path("/mecanicos") public Object mecanicos() { return service.mecanicos(); }
     @POST @Path("/{id}/encaminhar") public OSDto encaminhar(@PathParam("id") Long id, Encaminhar body) {
         if (body == null) throw new BadRequestException(); return service.encaminhar(id, body.mecanicoId(), body.motivo());

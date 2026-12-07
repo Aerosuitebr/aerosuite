@@ -4,7 +4,52 @@ import { environment } from '../../environments/environment';
 
 export interface Page<T> { items: T[]; totalElements: number; totalPages: number; page: number; size: number; sort?: string; }
 
-export interface TipoServico { id?: number; [key: string]: any; }
+export const categoriasInspecao = [
+  { id: 'INSPECAO', nome: 'Serviços de inspeção' },
+  { id: 'BOLETIM', nome: 'Boletins de serviço' },
+  { id: 'DIRETRIZ', nome: 'Diretrizes de aeronavegabilidade (ADs/DAs)' }
+] as const;
+
+export interface ItemObrigatorio {
+  categoria: typeof categoriasInspecao[number]['id'];
+  descricao: string;
+}
+
+export interface ItemChecklistInspecao extends ItemObrigatorio {
+  id: string;
+  concluidoEm?: string | null;
+  concluidoPorNome?: string | null;
+}
+
+export interface TipoServico {
+  id?: number;
+  nome?: string;
+  fabricanteId?: number | null;
+  fabricanteNome?: string | null;
+  compartilhado?: boolean;
+  checklistObrigatorio?: ItemObrigatorio[] | null;
+  [key: string]: any;
+}
+
+function nomeNormalizado(nome?: string): string {
+  return nome?.trim().replace(/\s+/g, ' ').toLocaleLowerCase('pt-BR') ?? '';
+}
+
+export function opcoesTipoServicoOs(catalogo: TipoServico[], fabricanteId: number | null, selecionado: number | null) {
+  const corresponde = (tipo: TipoServico) => tipo.fabricanteId != null && tipo.fabricanteId === fabricanteId;
+  const nomesComChecklist = new Set(catalogo
+    .filter(tipo => corresponde(tipo) && !!tipo.checklistObrigatorio?.length)
+    .map(tipo => nomeNormalizado(tipo.nome)));
+  return catalogo
+    .filter(tipo => tipo.id === selecionado || corresponde(tipo) || (tipo.fabricanteId == null &&
+      !nomesComChecklist.has(nomeNormalizado(tipo.nome))))
+    .map(tipo => ({
+      ...tipo,
+      rotulo: tipo.fabricanteId != null
+        ? `${tipo.nome} · ${tipo.fabricanteNome || 'Fabricante ' + tipo.fabricanteId}`
+        : `${tipo.nome} · Sem checklist`
+    }));
+}
 
 @Injectable({ providedIn: 'root' })
 export class TipoServicoService {
@@ -19,6 +64,6 @@ export class TipoServicoService {
   }
   getById(id: number) { return this.http.get<TipoServico>(`${this.base}/${id}`); }
   update(id: number, body: any) { return this.http.put<TipoServico>(`${this.base}/${id}`, body); }
-  delete(id: number) { return this.http.put<TipoServico>(`${this.base}/${id}`, { isActive: false }); }
+  delete(id: number) { return this.http.delete<TipoServico>(`${this.base}/${id}`); }
   create(body: any) { return this.http.post<TipoServico>(this.base, body); }
 }

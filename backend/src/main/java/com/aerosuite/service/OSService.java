@@ -175,13 +175,17 @@ public class OSService {
         if (dto == null || entity == null || entity.tipoServico == null || entity.tipoServico.trim().isEmpty()) {
             return;
         }
-        TipoServico tipoServico = lookup.resolve(entity.tipoServico.trim());
+        TipoServico tipoServico = entity.tipoServicoCatalogoId == null
+                ? lookup.resolve(entity.tipoServico.trim()) : lookup.byId.get(entity.tipoServicoCatalogoId);
         if (tipoServico != null && tipoServico.id != null) {
             dto.tipoServicoId = tipoServico.id;
             dto.tipoServicoObj = new com.aerosuite.dto.TipoServicoDto(
                 tipoServico.id,
                 tipoServico.nome,
-                tipoServico.isActive != null ? tipoServico.isActive : true
+                tipoServico.isActive != null ? tipoServico.isActive : true,
+                tipoServico.fabricanteId,
+                tipoServico.checklistObrigatorio,
+                dto.fabricanteNome
             );
         }
     }
@@ -192,14 +196,14 @@ public class OSService {
 
         static TipoServicoLookup loadActive() {
             TipoServicoLookup lookup = new TipoServicoLookup();
-            List<TipoServico> tipos = TipoServico.find("isActive = ?1", true).list();
+            List<TipoServico> tipos = TipoServico.ativosVisiveis();
             if (tipos != null) {
                 for (TipoServico ts : tipos) {
                     if (ts == null || ts.id == null) {
                         continue;
                     }
                     lookup.byId.put(ts.id, ts);
-                    if (ts.nome != null) {
+                    if (ts.nome != null && ts.fabricanteId == null) {
                         lookup.byNameLower.put(ts.nome.trim().toLowerCase(java.util.Locale.ROOT), ts);
                     }
                 }
@@ -506,6 +510,8 @@ public class OSService {
             entity.dtAbertura = java.time.LocalDate.now();
         }
         entity.tenantId = TenantConstants.tenantIdOf(currentTenantId());
+        OsChecklistInspecao.selecionar(entity, dto.tipoServicoId);
+        if (entity.dataConclusaoServ != null || entity.dataFechamento != null) OsChecklistInspecao.exigirConcluido(entity);
         if (entity.idOs == null || entity.idOs == 0) {
             entity.idOs = alocarProximoIdOs(entity.tenantId);
         } else {
@@ -661,6 +667,7 @@ public class OSService {
     }
 
     private void conferirFechamento(OS os) {
+        OsChecklistInspecao.exigirConcluido(os);
         conferirFerramentas(os);
         operacaoProntidao.conferir(os.id, "ENTREGA");
     }
@@ -669,6 +676,7 @@ public class OSService {
     public OSDto update(Long id, OSDto dto) {
         
         OS entity = requireOS(id);
+        OS.getEntityManager().refresh(entity, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
         registroEncerradoGuard.assertMutacaoPermitida(entity);
         if (dto == null) throw new jakarta.ws.rs.BadRequestException("Informe os dados da OS.");
         String escopo = osAccess.escopo(entity);
@@ -677,11 +685,7 @@ public class OSService {
             if (Boolean.FALSE.equals(dto.isActive)) throw new jakarta.ws.rs.ForbiddenException("Sem permissão para excluir OS.");
             OS anterior = copiarOS(entity);
             if ("MECANICO".equals(escopo)) {
-                if (dto.tipoServicoId != null) {
-                    TipoServico tipo = TipoServico.find("id = ?1 and isActive = true", dto.tipoServicoId).firstResult();
-                    if (tipo == null) throw new jakarta.ws.rs.BadRequestException("Tipo de serviço inválido.");
-                    entity.tipoServico = tipo.nome;
-                }
+                OsChecklistInspecao.selecionar(entity, dto.tipoServicoId);
                 entity.inicioServico = dto.inicioServico; entity.fimServico = dto.fimServico;
                 if (dto.dataFechamento != null) conferirFechamento(entity);
                 entity.dataFechamento = dto.dataFechamento;
@@ -713,9 +717,14 @@ public class OSService {
         // Salvar o valor atual de isActive antes do update
         Boolean currentIsActive = entity.isActive;
         entity.jaEditada = true;
-        if (dto.dataFechamento != null) conferirFechamento(entity);
-        else if (dto.dataConclusaoServ != null && entity.dataConclusaoServ == null) conferirFerramentas(entity);
+        boolean novaConclusao = dto.dataConclusaoServ != null && entity.dataConclusaoServ == null;
         mapper.updateEntityFromDto(dto, entity);
+        OsChecklistInspecao.selecionar(entity, dto.tipoServicoId != null ? dto.tipoServicoId : entity.tipoServicoCatalogoId);
+        if (dto.dataFechamento != null) conferirFechamento(entity);
+        else if (novaConclusao) {
+            OsChecklistInspecao.exigirConcluido(entity);
+            conferirFerramentas(entity);
+        }
         entity.updatedAt = LocalDateTime.now();
         // Restaurar o valor de isActive (não permitir alterar diretamente pelo update normal)
         entity.isActive = currentIsActive;

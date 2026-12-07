@@ -426,7 +426,7 @@ public class PropostaComercialService {
         
         // Buscar nome do tipo de serviço se id foi informado
         if (dto.idTipoServico != null) {
-            TipoServico tipoServico = TipoServico.findById(dto.idTipoServico.longValue());
+            TipoServico tipoServico = TipoServico.buscarVisivel(dto.idTipoServico.intValue(), false);
             if (tipoServico != null) {
                 entity.tipoServicoNome = tipoServico.nome;
             }
@@ -658,7 +658,7 @@ public class PropostaComercialService {
         
         // Atualizar nome do tipo de serviço se id foi alterado
         if (dto.idTipoServico != null) {
-            TipoServico tipoServico = TipoServico.findById(dto.idTipoServico.longValue());
+            TipoServico tipoServico = TipoServico.buscarVisivel(dto.idTipoServico.intValue(), false);
             if (tipoServico != null) {
                 entity.tipoServicoNome = tipoServico.nome;
             }

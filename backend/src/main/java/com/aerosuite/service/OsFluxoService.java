@@ -97,7 +97,7 @@ public class OsFluxoService {
     }
     private OS osCodigo(String codigo) { return tenants.requireOS(idCodigo(codigo)); }
     private OS bloquear(Long id) {
-        OS os=tenants.requireOS(id); OS.getEntityManager().lock(os,LockModeType.PESSIMISTIC_WRITE);
+        OS os=tenants.requireOS(id); OS.getEntityManager().refresh(os,LockModeType.PESSIMISTIC_WRITE);
         if(!Boolean.TRUE.equals(os.isActive)) throw new BadRequestException("OS inativa."); return os;
     }
     public Map<String,Object> resumoOs(OS o, List<OsFluxoRegistro> rs) {
@@ -153,7 +153,10 @@ public class OsFluxoService {
         }
         evento(os.id,e.id,acao,true,req.forcar?req.motivo:"Leitura registrada",req);
         rs=registros(os.id);
-        if(aberto(rs)==null&&proxima(rs)==null&&!rs.isEmpty()) rs.get(rs.size()-1).conclusaoFluxo=true;
+        if (aberto(rs) == null && proxima(rs) == null && !rs.isEmpty()) {
+            OsChecklistInspecao.exigirConcluido(os);
+            rs.get(rs.size()-1).conclusaoFluxo = true;
+        }
         return map("sucesso",true,"acao",acao,"mensagem","Leitura registrada com sucesso.","os",resumoOs(os,rs),"etapa",e,"registro",registroDto(r),
                 "proximaEtapa",proxima(rs),"situacao",situacao(rs),"forcado",req.forcar,"etapasConcluidas",concluidas(rs),"totalEtapas",etapasDaOs(rs).size());
     }
@@ -229,7 +232,10 @@ public class OsFluxoService {
     }
     @Transactional
     public Map<String,Object> ajustar(Long id,AjusteRequest req) {
-        bloquear(id);simular(id,req);motivo(req.motivo);List<OsFluxoRegistro> rs=registros(id);
+        OS os = bloquear(id);
+        Map<String, Object> previsao = simular(id, req);
+        if ("CONCLUIDO".equals(previsao.get("situacaoFinal"))) OsChecklistInspecao.exigirConcluido(os);
+        motivo(req.motivo);List<OsFluxoRegistro> rs=registros(id);
         rs.forEach(r->anular(r,req.motivo));
         if(!"ZERAR".equals(req.tipo)) {
             OsFluxoEtapa destino=etapa(req.etapaId);
