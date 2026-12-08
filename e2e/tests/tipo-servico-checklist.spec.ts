@@ -43,7 +43,7 @@ test('edita itens compactos e salva o checklist pela barra fixa', async ({ page 
 
   await page.goto('/tipos-servico/new');
   await page.getByLabel('Nome do tipo de serviço').fill('Inspeção 1800 horas');
-  await page.getByRole('radio', { name: /Com checklist/ }).check();
+  await page.getByRole('radio', { name: /Com checklist/ }).press('Space');
   await page.getByLabel('Fabricante', { exact: true }).selectOption({ label: 'HONEYWELL' });
   const adicionar = page.getByRole('button', { name: 'Adicionar item ao checklist' });
   await adicionar.click();
@@ -52,7 +52,7 @@ test('edita itens compactos e salva o checklist pela barra fixa', async ({ page 
   await page.getByRole('group', { name: 'Item 1' }).getByLabel('Descrição ou referência').fill('Referência do boletim');
   await page.getByRole('button', { name: 'Duplicar item' }).click();
   await expect(page.getByRole('group', { name: 'Item 2' }).getByLabel('Descrição ou referência')).toHaveValue('Referência do boletim');
-  await page.getByRole('button', { name: 'Excluir item' }).click();
+  await page.getByRole('button', { name: 'Excluir item 2', exact: true }).click();
   await page.getByRole('button', { name: 'Confirmar exclusão' }).click();
   await expect(page.getByRole('button', { name: /Item 2 ·/ })).toHaveCount(0);
   await adicionar.click();
@@ -61,11 +61,14 @@ test('edita itens compactos e salva o checklist pela barra fixa', async ({ page 
   await expect(page.getByRole('button', { name: /Item 1 ·/ })).toHaveAttribute('aria-expanded', 'false');
   await segundoItem.getByLabel('Categoria', { exact: true })
     .selectOption({ label: 'Diretrizes de aeronavegabilidade (ADs/DAs)' });
+  await page.getByRole('button', { name: /Boletins 1/ }).click();
+  await expect(page.getByRole('button', { name: /Item 2 ·/ })).toHaveCount(0);
 
   const salvar = page.getByRole('button', { name: 'Salvar tipo de serviço' });
   await expect(salvar).toBeInViewport();
   await salvar.click();
   await expect(page.getByRole('alert').filter({ hasText: 'Preencha a descrição do item 2.' })).toBeInViewport({ timeout: 4000 });
+  await expect(segundoItem.getByLabel('Descrição ou referência')).toBeFocused();
   expect(enviados).toEqual([]);
 
   await segundoItem.getByLabel('Descrição ou referência').fill('Referência da diretriz');
@@ -119,7 +122,8 @@ test('mostra o nome e os indicadores ao editar com os itens recolhidos', async (
         id: 20, nome: 'INSPEÇÃO 1800 HORAS', isActive: true, fabricanteId: 1,
         checklistObrigatorio: [
           { categoria: 'BOLETIM', descricao: 'XYZ123' },
-          { categoria: 'BOLETIM', descricao: 'ABC456' }
+          { categoria: 'BOLETIM', descricao: 'ABC456' },
+          ...Array.from({ length: 40 }, (_, index) => ({ categoria: 'DIRETRIZ', descricao: 'AD-TESTE-' + index }))
         ]
       };
     } else if (caminho.endsWith('/fabricantes')) json = { items: [{ id: 1, nome: 'HONEYWELL' }] };
@@ -135,5 +139,15 @@ test('mostra o nome e os indicadores ao editar com os itens recolhidos', async (
   await expect(page.locator('.metricas')).toContainText('2 Boletins');
   await expect(page.getByText('Sem alterações pendentes', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /Item 1 · Boletins XYZ123/ })).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.getByRole('complementary', { name: 'Resumo para a OS' })).toContainText('ABC456');
+  await expect(page.getByRole('complementary', { name: 'Resumo da configuração' })).toContainText('Configuração válida');
+  await expect(page.getByText('42 de 42 configurados', { exact: true })).toBeVisible();
+  await page.getByRole('searchbox', { name: 'Procurar item' }).fill('ABC456');
+  await expect(page.getByRole('button', { name: /Item 1 ·/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Visualizar item 2', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Item 2', exact: true })).toContainText('ABC456');
+  await page.getByRole('button', { name: 'Editar item 2', exact: true }).click();
+  await expect(page.getByRole('group', { name: 'Item 2', exact: true }).getByLabel('Descrição ou referência')).toBeFocused();
+  await page.getByRole('button', { name: /Serviços de inspeção 0/ }).click();
+  await expect(page.getByText('Nenhum item corresponde à busca e ao filtro.')).toBeVisible();
+  await expect(page.getByText('42 de 42 configurados', { exact: true })).toBeVisible();
 });

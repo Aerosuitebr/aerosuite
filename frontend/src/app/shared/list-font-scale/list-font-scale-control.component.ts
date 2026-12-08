@@ -1,4 +1,4 @@
-import { Component, ViewEncapsulation, inject } from '@angular/core';
+import { Component, Input, ViewEncapsulation, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { TooltipModule } from 'primeng/tooltip';
 import { ListFontScaleService } from './list-font-scale.service';
@@ -26,6 +26,7 @@ import { ListFontScaleService } from './list-font-scale.service';
         [disabled]="!svc.canDecrease()"
         aria-label="Diminuir fonte dos resultados"
         pTooltip="Diminuir fonte"
+        [tooltipDisabled]="semTooltip"
         tooltipPosition="top">
         <span class="lfs-letter">A</span><span class="lfs-op">−</span>
       </button>
@@ -37,6 +38,7 @@ import { ListFontScaleService } from './list-font-scale.service';
         [disabled]="!svc.canIncrease()"
         aria-label="Aumentar fonte dos resultados"
         pTooltip="Aumentar fonte"
+        [tooltipDisabled]="semTooltip"
         tooltipPosition="top">
         <span class="lfs-letter lfs-letter-lg">A</span><span class="lfs-op">+</span>
       </button>
@@ -181,5 +183,6 @@ import { ListFontScaleService } from './list-font-scale.service';
   `]
 })
 export class ListFontScaleControlComponent {
+  @Input() semTooltip = false;
   readonly svc = inject(ListFontScaleService);
 }

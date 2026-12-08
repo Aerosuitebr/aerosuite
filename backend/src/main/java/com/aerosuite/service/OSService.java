@@ -954,29 +954,43 @@ public class OSService {
         return mapper.toDto(entity);
     }
 
-    public List<OSPendenteTrocaPagamentoDto> listPendentesPagamentoTrocas() {
+    public List<OSPendenteTrocaPagamentoDto> listPendentesPagamentoTrocas(boolean incluirConfirmados) {
         if (!podeMarcarPagoTrocas()) {
             throw new ForbiddenException(ApiI18nMessages.encode(ApiI18nMessages.OS_TROCA_PAGAMENTO_FORBIDDEN));
         }
         @SuppressWarnings("unchecked")
         List<Object[]> rows = nativeQueryTenant.bindFilterTid(em.createNativeQuery(
                 """
-                SELECT o.id, o.id_os, o.cliente_nome, COUNT(i.id)
+                SELECT o.id, o.id_os, o.cliente_nome, o.num_os_original,
+                       SUM(CASE WHEN COALESCE(i.pago, 0) = 0 THEN 1 ELSE 0 END) AS pendentes,
+                       SUM(CASE WHEN i.pago = 1 THEN 1 ELSE 0 END) AS confirmados,
+                       SUM(CASE WHEN COALESCE(i.pago, 0) = 0
+                                 AND i.valor_total IS NULL AND i.valor_unitario IS NULL
+                                THEN 1 ELSE 0 END) AS sem_valor,
+                       SUM(CASE WHEN COALESCE(i.pago, 0) = 0
+                                THEN COALESCE(i.valor_total, i.valor_unitario * i.quantidade) END) AS valor_pendente,
+                       CAST(MIN(CASE WHEN COALESCE(i.pago, 0) = 0 THEN i.created_at END) AS DATE) AS primeira_pendencia
                 FROM os o
                 INNER JOIN os_solicitacao_troca_item i ON i.os_id = o.id
-                WHERE o.is_active = 1 AND o.tenant_id = :filterTid AND (i.pago IS NULL OR i.pago = 0)
-                GROUP BY o.id, o.id_os, o.cliente_nome
+                WHERE o.is_active = 1 AND o.tenant_id = :filterTid
+                GROUP BY o.id, o.id_os, o.cliente_nome, o.num_os_original
+                HAVING :incluirConfirmados = 1 OR SUM(CASE WHEN COALESCE(i.pago, 0) = 0 THEN 1 ELSE 0 END) > 0
                 ORDER BY o.id DESC
                 """
-        )).getResultList();
+        )).setParameter("incluirConfirmados", incluirConfirmados ? 1 : 0).getResultList();
         List<OSPendenteTrocaPagamentoDto> out = new ArrayList<>();
+        LocalDate hoje = LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"));
         for (Object row : rows) {
             Object[] r = (Object[]) row;
             Long oid = ((Number) r[0]).longValue();
             Integer idOs = r[1] != null ? ((Number) r[1]).intValue() : null;
             String cliente = r[2] != null ? r[2].toString() : null;
-            int cnt = r[3] != null ? ((Number) r[3]).intValue() : 0;
-            out.add(new OSPendenteTrocaPagamentoDto(oid, idOs, cliente, cnt));
+            BigDecimal valor = r[7] == null ? null : new BigDecimal(r[7].toString());
+            LocalDate primeiraPendencia = toLocalDateSql(r[8]);
+            Integer dias = primeiraPendencia == null ? null : (int) Math.max(0,
+                    java.time.temporal.ChronoUnit.DAYS.between(primeiraPendencia, hoje));
+            out.add(new OSPendenteTrocaPagamentoDto(oid, idOs, cliente, (String) r[3],
+                    ((Number) r[4]).intValue(), ((Number) r[5]).intValue(), ((Number) r[6]).intValue(), valor, dias));
         }
         return out;
     }
@@ -1243,8 +1257,10 @@ public class OSService {
         boolean can = podeMarcarPagoTrocas();
         List<OsSolicitacaoTrocaItem> existing = OsSolicitacaoTrocaItem.list("osId = ?1 order by ordem asc, id asc", osId);
         Map<Long, Boolean> pagoByOldId = new HashMap<>();
+        Map<Long, LocalDateTime> inicioPendenciaPorId = new HashMap<>();
         for (OsSolicitacaoTrocaItem e : existing) {
             pagoByOldId.put(e.id, e.pago);
+            if (!Boolean.TRUE.equals(e.pago)) inicioPendenciaPorId.put(e.id, e.createdAt);
         }
 
         List<OSSolicitacaoTrocaItemDto> incoming = new ArrayList<>();
@@ -1309,6 +1325,7 @@ public class OSService {
                 }
             }
             row.pago = p;
+            if (!Boolean.TRUE.equals(p)) row.createdAt = inicioPendenciaPorId.get(it.id);
             row.persist();
             idx++;
         }

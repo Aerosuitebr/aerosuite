@@ -20,9 +20,14 @@ export interface OSSolicitacaoTrocaItem {
 
 export interface OSPendenteTrocaPagamento {
   id: number;
-  idOs: number;
+  idOs: number | null;
   clienteNome?: string;
+  numOsOriginal?: string | null;
   itensPendentesPagamento: number;
+  itensConfirmados: number;
+  itensPendentesSemValor: number;
+  valorPendente: number | null;
+  diasPendencia?: number | null;
 }
 
 /** Linha da consulta de OS com trocas eventuais (backend: OsConsultaTrocasEventuaisLinhaDto) */
@@ -292,8 +297,9 @@ export class OSService {
   }
 
   /** Suprimento / Admin / Diretor — OS com itens de trocas sem pagamento confirmado */
-  listPendentesPagamentoTrocas() {
-    return this.http.get<OSPendenteTrocaPagamento[]>(`${this.base}/pendentes-pagamento-trocas`);
+  listPendentesPagamentoTrocas(incluirConfirmados = false) {
+    const params = incluirConfirmados ? new HttpParams().set('incluirConfirmados', true) : undefined;
+    return this.http.get<OSPendenteTrocaPagamento[]>(`${this.base}/pendentes-pagamento-trocas`, { params });
   }
 
   /** OS ativas com itens de troca e/ou comentário de solicitação (paginado) */
@@ -367,6 +373,12 @@ export class OSService {
 
   listarAtribuidasMecanicoPeriodo(mecanicoId: number, periodo: 'DIA' | 'SEMANA' | 'MES' = 'DIA') {
     return this.listarOsCargaMecanico(mecanicoId, periodo, 'ATRIBUIDAS');
+  }
+
+  listarOsCargaEquipe(periodo: 'DIA' | 'SEMANA' | 'MES', tipo: 'EM_ANDAMENTO' | 'CONCLUIDAS') {
+    return this.http.get<OS[]>(`${this.base}/carga-mecanicos/os`, {
+      params: new HttpParams().set('periodo', periodo).set('tipo', tipo)
+    });
   }
 
   listarOsCargaMecanico(
