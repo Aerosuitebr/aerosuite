@@ -181,6 +181,18 @@ public class OsExecucaoService {
         exigirGestao(); LocalDate inicio = inicioPeriodo(periodo, LocalDate.now());
         return ativas().stream().filter(o -> Objects.equals(o.mecanicoResponsavelId, mecanicoId) && filtrar(o, inicio, tipo)).map(mapper::toDto).toList();
     }
+    public List<OSDto> listarCargaEquipe(String periodo, String tipo) {
+        exigirGestao();
+        if ("EM_ANDAMENTO".equals(tipo)) {
+            return ativas().stream().filter(o -> "EM_ANDAMENTO".equals(o.statusExecucao)).map(mapper::toDto).toList();
+        }
+        if (!"CONCLUIDAS".equals(tipo)) throw new BadRequestException("Tipo de carga inválido.");
+        LocalDate inicio = inicioPeriodo(periodo, LocalDate.now());
+        var ids = mecanicos().stream().map(Mecanico::id).collect(java.util.stream.Collectors.toSet());
+        return ativas().stream()
+                .filter(o -> ids.contains(o.mecanicoResponsavelId) && filtrar(o, inicio, tipo))
+                .map(mapper::toDto).toList();
+    }
     public Dashboard dashboard(String periodo) {
         exigirGestao(); LocalDate inicio = inicioPeriodo(periodo, LocalDate.now()); List<OS> todas = ativas();
         List<Carga> cargas = mecanicos().stream().map(m -> {

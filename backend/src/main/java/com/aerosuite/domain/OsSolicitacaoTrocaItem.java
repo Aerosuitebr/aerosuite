@@ -56,8 +56,8 @@ public class OsSolicitacaoTrocaItem extends PanacheEntityBase {
 
     @PrePersist
     protected void onCreate() {
-        createdAt = LocalDateTime.now();
         updatedAt = LocalDateTime.now();
+        if (createdAt == null) createdAt = updatedAt;
     }
 
     @PreUpdate

@@ -131,12 +131,13 @@ public class OSResource {
     @Path("pendentes-pagamento-trocas")
     @RequiresFuncionalidades(allOf = {"ORDEM_SERVICO"})
     public Response listPendentesPagamentoTrocas(
+            @QueryParam("incluirConfirmados") @DefaultValue("false") boolean incluirConfirmados,
             @HeaderParam("X-Forwarded-For") String forwardedFor,
             @HeaderParam("X-Real-IP") String realIp,
             @Context HttpHeaders headers) {
         setUserContextForAudit(headers, forwardedFor, realIp);
         try {
-            List<OSPendenteTrocaPagamentoDto> list = service.listPendentesPagamentoTrocas();
+            List<OSPendenteTrocaPagamentoDto> list = service.listPendentesPagamentoTrocas(incluirConfirmados);
             return Response.ok(list).build();
         } catch (ForbiddenException e) {
             return Response.status(Response.Status.FORBIDDEN)

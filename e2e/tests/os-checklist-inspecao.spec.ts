@@ -50,6 +50,21 @@ test('atualiza o progresso por categoria e imprime os itens completos da OS', as
   await expect(checklist.getByText('SB-12345', { exact: true })).toBeVisible();
   await expect(checklist.getByText('Inspeção do compressor', { exact: true })).toBeVisible();
 
+  const busca = checklist.getByRole('searchbox', { name: 'Buscar no checklist' });
+  await busca.fill('inspecao do compressor');
+  await expect(checklist.getByText('1 de 3 itens na visualização')).toBeVisible();
+  await expect(checklist.getByText('SB-12345', { exact: true })).toBeVisible();
+  await busca.fill('');
+  await checklist.getByRole('button', { name: /^Pendentes/ }).click();
+  await expect(checklist.getByText('SB-12345', { exact: true })).toHaveCount(0);
+  await expect(checklist.getByText('1 de 3 itens concluídos')).toBeVisible();
+  await checklist.getByRole('button', { name: /^Todos/ }).click();
+  const categoria = checklist.getByRole('combobox', { name: 'Categoria do checklist' });
+  await categoria.selectOption('DIRETRIZ');
+  await expect(checklist.getByRole('checkbox', { name: 'AD-2026-001' })).toBeVisible();
+  await expect(checklist.getByText('SB-12345', { exact: true })).toHaveCount(0);
+  await categoria.selectOption('todas');
+
   const texto = checklist.getByText(longo, { exact: true }).first();
   await expect(texto).toHaveAttribute('title', longo);
   expect(await texto.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
@@ -60,9 +75,15 @@ test('atualiza o progresso por categoria e imprime os itens completos da OS', as
   const diretrizes = checklist.locator('.grupo').filter({ hasText: 'Diretrizes de aeronavegabilidade' });
   await expect(diretrizes.locator('summary')).toContainText('1 item');
   await expect(diretrizes).not.toHaveAttribute('open', '');
+  const progressoDiretrizes = diretrizes.getByRole('progressbar', { name: 'Progresso de Diretrizes de aeronavegabilidade' });
+  await expect(progressoDiretrizes).toBeVisible();
+  await expect(progressoDiretrizes).toHaveAttribute('data-faixa', 'inicial');
+  await expect(diretrizes.locator('summary')).toContainText('0/1 concluídos');
   await diretrizes.locator('summary').click();
   await diretrizes.getByRole('checkbox', { name: 'AD-2026-001' }).click();
   await expect(checklist.getByText('2 de 3 itens concluídos')).toBeVisible();
+  await expect(progressoDiretrizes).toHaveAttribute('data-faixa', 'completo');
+  await expect(diretrizes.locator('summary')).toContainText('1/1 concluídos');
   await expect(diretrizes.getByRole('checkbox', { name: 'AD-2026-001' })).toBeChecked();
 
   await page.keyboard.press('Escape');
