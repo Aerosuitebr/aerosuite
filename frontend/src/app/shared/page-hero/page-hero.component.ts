@@ -49,6 +49,11 @@ export type PageHeroVariant = 'sky' | 'navy' | 'gold' | 'slate';
             <ng-content select="[actions]"></ng-content>
           </div>
         }
+        @if (hasCatalog) {
+          <div class="as-page-hero__catalog">
+            <ng-content select="[catalog]"></ng-content>
+          </div>
+        }
       </div>
     </header>
   `,
@@ -65,4 +70,5 @@ export class PageHeroComponent {
   @Input() icon?: string;
   @Input() titleIcon?: string;
   @Input() hasActions = false;
+  @Input() hasCatalog = false;
 }

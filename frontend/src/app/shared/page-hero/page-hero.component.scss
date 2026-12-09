@@ -93,6 +93,10 @@
   align-items: center;
 }
 
+.as-page-hero__catalog {
+  flex: 1 0 100%;
+}
+
 :host-context([data-theme='dark']) {
   .as-page-hero--sky,
   .as-page-hero--navy {

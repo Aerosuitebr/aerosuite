@@ -22,6 +22,7 @@ import { PageHeroComponent } from '../shared/page-hero/page-hero.component';
 import { ListDataStatesComponent } from '../shared/list-data-states/list-data-states.component';
 import { ListTableScrollDirective } from '../shared/list-table-scroll/list-table-scroll.directive';
 import { TranslatePipe } from '../core/translate.pipe';
+import { CatalogoServicosNavComponent } from './catalogo-servicos-nav.component';
 import { DEFAULT_LIST_PAGE_SIZE, LIST_ROWS_PER_PAGE_OPTIONS } from '../core/list-pagination.constants';
 import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } from '../core/lazy-list-pagination.helper';
 
@@ -45,7 +46,8 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
     PageHelpComponent,
     PageHeroComponent,
     ListDataStatesComponent,
-    TranslatePipe
+    TranslatePipe,
+    CatalogoServicosNavComponent
   ],
 
   template: `
@@ -55,7 +57,9 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
         titleKey="tiposServico.list.title"
         subtitleKey="tiposServico.list.subtitle"
         titleIcon="pi-cog"
-        [hasActions]="true">
+        [hasActions]="true"
+        [hasCatalog]="true">
+        <app-catalogo-servicos-nav catalog></app-catalogo-servicos-nav>
         <div actions class="header-actions">
           <app-page-help></app-page-help>
           <button
