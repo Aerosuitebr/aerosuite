@@ -592,6 +592,12 @@ export const routes: Routes = [
         data: { perm: { funcionalidadesAny: ['ORDEM_SERVICO', 'CONSULTA_TROCAS_EVENTUAIS'] } }
       },
       {
+        path: 'servicos-complementares',
+        loadComponent: () => import('./tipos-servico/servicos-complementares-list.component').then(m => m.ServicosComplementaresListComponent),
+        canActivate: [FuncionalidadeGuard],
+        data: { perm: { funcionalidadesAny: ['TIPOS_SERVICO'] } }
+      },
+      {
         path: 'tipos-servico/new',
         loadComponent: () => import('./tipos-servico/tipo-servico-new.component').then(m => m.TipoServicoNewComponent),
         canActivate: [FuncionalidadeGuard],

@@ -1,0 +1,97 @@
+<section class="painel" aria-labelledby="os-complementares-titulo">
+  <div class="cabecalho">
+    <label class="titulo" for="os-complementares-toggle">
+      <i class="pi pi-list-check" aria-hidden="true"></i>
+      <span>
+        <strong id="os-complementares-titulo">Serviços complementares</strong>
+        <small>{{ somenteLeitura ? 'Serviços vinculados a esta OS.' : 'Inclua serviços adicionais e registre instruções para cada um.' }}</small>
+      </span>
+    </label>
+    <div class="contadores">
+      <span *ngIf="!somenteLeitura && catalogo as disponiveis" class="quantidade">
+        <i class="pi pi-list" aria-hidden="true"></i> {{ disponiveis.length }} {{ disponiveis.length === 1 ? 'disponível' : 'disponíveis' }}
+      </span>
+      <span class="quantidade contador-selecao" [class.com-selecao]="!!selecionados?.length" aria-live="polite" aria-atomic="true">
+        <i class="pi" [class.pi-check]="!!selecionados?.length" [class.pi-check-circle]="!selecionados?.length" aria-hidden="true"></i>
+        {{ selecionados?.length || 0 }} {{ selecionados?.length === 1 ? 'selecionado' : 'selecionados' }}
+      </span>
+      <span *ngIf="comInstrucoes" class="quantidade contador-instrucoes">
+        <i class="pi pi-pencil" aria-hidden="true"></i>
+        {{ (comInstrucoes === 1 ? 'os.complementares.comInstrucao' : 'os.complementares.comInstrucoes') | translate:{ total: totalComInstrucoes } }}
+      </span>
+    </div>
+    <input *ngIf="!somenteLeitura; else consulta" type="checkbox" id="os-complementares-toggle"
+      [checked]="aberto" aria-controls="os-complementares-opcoes" [attr.aria-expanded]="aberto"
+      aria-describedby="os-complementares-ajuda" (change)="alternar($any($event.target).checked)">
+    <ng-template #consulta>
+      <button type="button" id="os-complementares-toggle" aria-controls="os-complementares-opcoes"
+        [attr.aria-expanded]="aberto" (click)="alternar(!aberto)">{{ aberto ? 'Recolher' : 'Expandir' }}</button>
+    </ng-template>
+  </div>
+  <div class="conteudo" id="os-complementares-opcoes" [hidden]="!aberto">
+    <p id="os-complementares-ajuda" *ngIf="!somenteLeitura">Marque os serviços aplicáveis. Desmarcar a seção remove as seleções ao salvar a OS.</p>
+    <details class="resumo" *ngIf="!somenteLeitura && selecionados?.length">
+      <summary>{{ 'os.complementares.resumo' | translate:{ total: totalSelecionados } }}</summary>
+      <ul>
+        <li *ngFor="let servico of selecionados">
+          <i class="pi pi-check" aria-hidden="true"></i>
+          <span>{{ servico.nome }}</span>
+        </li>
+      </ul>
+    </details>
+    <label class="busca" *ngIf="!somenteLeitura && (catalogo?.length || selecionados?.length)">
+      <span>Buscar serviço</span>
+      <input type="search" [value]="busca" (input)="busca = $any($event.target).value" placeholder="Nome ou descrição">
+    </label>
+    <p *ngIf="carregando" role="status">Carregando catálogo…</p>
+    <div *ngIf="erro && !somenteLeitura" role="alert" class="erro">
+      O catálogo não carregou. <button type="button" (click)="carregar()">Tentar novamente</button>
+    </div>
+    <p *ngIf="!carregando && !erro && opcoes.length === 0" role="status">
+      {{ busca ? 'Nenhum serviço corresponde à busca.' : (somenteLeitura ? 'Nenhum serviço vinculado.' : 'Nenhum serviço complementar ativo no catálogo.') }}
+    </p>
+    <div *ngFor="let grupo of grupos; trackBy: porFinalidade" class="grupo">
+      <h4 *ngIf="!somenteLeitura">{{ grupo.nome }}</h4>
+    <div class="opcoes" [class.editaveis]="!somenteLeitura">
+      <article *ngFor="let servico of grupo.itens; trackBy: porId" class="opcao" [class.marcada]="selecao(servico.id)">
+        <label class="item">
+          <input *ngIf="!somenteLeitura" type="checkbox" [checked]="!!selecao(servico.id)"
+            [attr.aria-label]="servico.nome"
+            (change)="selecionar(servico, $any($event.target).checked)">
+          <span>
+            <strong>{{ servico.nome }}</strong>
+            <small [hidden]="!servico.descricao" class="descricao" [class.recolhida]="!descricoesExpandidas.has(servico.id)"
+              [id]="'os-complementar-descricao-' + servico.id" appDescricaoTruncada #medida="descricaoTruncada">
+              {{ servico.descricao }}
+            </small>
+            <small *ngIf="catalogo && !servico.ativo && !somenteLeitura">Indisponível no catálogo</small>
+            <small *ngIf="selecao(servico.id)?.concluidoEm" class="atendido">
+              <i class="pi pi-check" aria-hidden="true"></i> {{ 'os.complementares.atendido' | translate }}
+            </small>
+          </span>
+        </label>
+        <button *ngIf="medida.possuiCorte() || descricoesExpandidas.has(servico.id)" type="button" class="ver-descricao"
+          [attr.aria-controls]="'os-complementar-descricao-' + servico.id"
+          [attr.aria-expanded]="descricoesExpandidas.has(servico.id)"
+          [attr.aria-label]="(descricoesExpandidas.has(servico.id) ? 'Ver menos sobre ' : 'Ver mais sobre ') + servico.nome"
+          (click)="alternarDescricao(servico.id)">{{ descricoesExpandidas.has(servico.id) ? 'Ver menos' : 'Ver mais' }}</button>
+        <ng-container *ngIf="selecao(servico.id) as item">
+          <button *ngIf="!somenteLeitura && !instrucoesVisiveis(servico.id)" type="button" class="adicionar-instrucoes"
+            (click)="abrirInstrucoes(servico.id, $event)">
+            <i class="pi pi-plus" aria-hidden="true"></i>
+            {{ 'os.complementares.adicionarInstrucoes' | translate }}
+          </button>
+          <label class="observacao" *ngIf="!somenteLeitura && instrucoesVisiveis(servico.id)">
+            <span>{{ 'os.complementares.instrucoes' | translate }} <small>{{ 'os.complementares.opcional' | translate }}</small></span>
+            <textarea rows="2" maxlength="1000" [value]="item.observacao || ''"
+              [attr.aria-label]="'os.complementares.instrucoesDe' | translate:{ nome: servico.nome }"
+              [placeholder]="'os.complementares.instrucoesPlaceholder' | translate"
+              (input)="observar(servico.id, $any($event.target).value)"></textarea>
+          </label>
+          <p class="texto-observacao" *ngIf="somenteLeitura && item.observacao">{{ item.observacao }}</p>
+        </ng-container>
+      </article>
+    </div>
+    </div>
+  </div>
+</section>

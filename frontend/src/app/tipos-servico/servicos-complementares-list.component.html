@@ -1,0 +1,249 @@
+<p-toast></p-toast>
+<main class="as-page complemento">
+  <header class="hero">
+    <h1>Serviços complementares</h1>
+    <p>Gerencie os serviços adicionais disponíveis nas ordens de serviço.</p>
+    <div class="navegacao-catalogos">
+      <app-catalogo-servicos-nav></app-catalogo-servicos-nav>
+    </div>
+
+    @let totais = resumo;
+    <div class="metricas" role="group" aria-label="Filtrar pelo resumo do catálogo" [attr.aria-busy]="carregando">
+      <button *ngFor="let opcao of filtros" type="button" [class]="'metrica metrica-' + opcao.id"
+        [attr.aria-pressed]="filtro === opcao.id" aria-controls="complementar-catalogo"
+        [title]="opcao.id === 'todos' ? 'Mostrar todos os serviços' : 'Mostrar serviços ' + opcao.nome.toLowerCase()"
+        [disabled]="!catalogoCarregado || falhaLista" (click)="filtro = opcao.id">
+        <span class="metrica-titulo">
+          <i [class]="'pi ' + opcao.icone" aria-hidden="true"></i> {{ opcao.tituloResumo }}
+          <i class="pi pi-filter metrica-filtro" aria-hidden="true"></i>
+        </span>
+        <span class="metrica-resumo">
+          <strong class="metrica-valor">{{ falhaLista || !catalogoCarregado ? '—' : totais[opcao.id] }}</strong>
+          <span *ngIf="catalogoCarregado && !falhaLista" class="metrica-unidade">{{ totais[opcao.id] === 1 ? 'serviço' : 'serviços' }}</span>
+        </span>
+      </button>
+    </div>
+  </header>
+
+  <section id="complementar-catalogo" class="painel painel-catalogo" aria-labelledby="catalogo-titulo" [attr.aria-busy]="carregando">
+    <div class="topo-catalogo">
+      <div class="secao-titulo">
+        <i class="pi pi-list" aria-hidden="true"></i>
+        <h2 id="catalogo-titulo">Catálogo</h2>
+        <span *ngIf="!carregando && !falhaLista" class="contagem" aria-live="polite">{{ filtrados.length }}</span>
+      </div>
+      <button #novo pButton type="button" class="acao-principal" icon="pi pi-plus" label="Novo serviço"
+        [disabled]="!catalogoCarregado || falhaLista"
+        (click)="abrirEditor(undefined, novo)"></button>
+    </div>
+
+    <div *ngIf="carregando && !catalogoCarregado" class="area-catalogo esqueleto" role="status" aria-label="Carregando serviços">
+      <div class="esqueleto-lista" aria-hidden="true">
+        <span class="esqueleto-busca"></span>
+        <span class="esqueleto-card"></span>
+        <span class="esqueleto-card"></span>
+        <span class="esqueleto-card"></span>
+      </div>
+      <div class="esqueleto-ficha" aria-hidden="true">
+        <span class="esqueleto-titulo"></span>
+        <span class="esqueleto-linha"></span>
+        <span class="esqueleto-linha curta"></span>
+      </div>
+    </div>
+    <div *ngIf="falhaLista" class="estado" role="alert">
+      <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+      <h3>O catálogo não carregou</h3>
+      <button pButton type="button" class="p-button-outlined" label="Tentar novamente" (click)="carregar()"></button>
+    </div>
+    <ng-container *ngIf="catalogoCarregado && !falhaLista">
+      <div *ngIf="catalogo.length === 0" class="estado vazio">
+        <span class="estado-icone"><i class="pi pi-inbox" aria-hidden="true"></i></span>
+        <h3>Nenhum serviço cadastrado</h3>
+        <p>Cadastre o primeiro serviço para disponibilizá-lo nas ordens de serviço.</p>
+        <button #primeiro pButton type="button" class="acao-principal" icon="pi pi-plus" label="Criar primeiro serviço"
+          (click)="abrirEditor(undefined, primeiro)"></button>
+      </div>
+      <div *ngIf="catalogo.length" class="area-catalogo">
+        @let itemSelecionado = detalhes;
+        <div class="navegacao">
+          <label class="busca">
+            <i class="pi pi-search" aria-hidden="true"></i>
+            <input type="search" aria-label="Buscar serviço" placeholder="Buscar serviço" [value]="busca"
+              (input)="busca = $any($event.target).value">
+          </label>
+          <div class="filtros" role="group" aria-label="Filtrar serviços por situação">
+            <button *ngFor="let opcao of filtros" type="button" [attr.aria-pressed]="filtro === opcao.id"
+              aria-controls="complementar-catalogo" (click)="filtro = opcao.id">{{ opcao.nome }}</button>
+          </div>
+          <p *ngIf="!filtrados.length" class="sem-resultados catalogo-vazio" role="status">{{ mensagemSemResultados }}</p>
+          <ul *ngIf="filtrados.length" class="catalogo" aria-label="Serviços cadastrados">
+            <li *ngFor="let item of filtrados; trackBy: porId">
+              <button type="button" class="servico-card" [class.selecionado]="itemSelecionado?.id === item.id"
+                [attr.aria-pressed]="itemSelecionado?.id === item.id" aria-controls="complementar-detalhes"
+                (click)="selecionar(item, painelDetalhes)">
+                <strong>{{ item.nome }}</strong>
+                <span *ngIf="item.descricao" class="trecho">{{ item.descricao }}</span>
+                <span class="card-contexto">
+                  <span class="tag" [class.ativo]="item.ativo">{{ item.ativo ? 'Ativo' : 'Inativo' }}</span>
+                  <span class="card-uso"><span aria-hidden="true">•</span> {{ item.quantidadeOs ?? 0 }} OS</span>
+                  <time *ngIf="item.atualizadoEm" class="card-edicao" [attr.datetime]="item.atualizadoEm"
+                    [title]="item.atualizadoEm | localeDateTime:'dateTime'">Atualizado {{ atualizadoHa(item.atualizadoEm) }}</time>
+                </span>
+              </button>
+            </li>
+          </ul>
+        </div>
+
+        <section #painelDetalhes id="complementar-detalhes" class="detalhes" tabindex="-1"
+          aria-labelledby="detalhes-titulo" [attr.aria-busy]="selecionandoDetalhes">
+          @if (selecionandoDetalhes && itemSelecionado) {
+            <div class="esqueleto troca-esqueleto" role="status">
+              <span class="somente-leitor" id="detalhes-titulo">Carregando detalhes de {{ itemSelecionado.nome }}</span>
+              <div class="esqueleto-ficha" aria-hidden="true">
+                <span class="esqueleto-titulo"></span>
+                <span class="esqueleto-linha"></span>
+                <span class="esqueleto-linha curta"></span>
+              </div>
+            </div>
+          } @else {
+          @for (item of itemSelecionado ? [itemSelecionado] : []; track item.id) {
+            <div class="detalhes-conteudo">
+              <header class="detalhes-topo">
+                <span class="detalhes-icone"><i class="pi pi-wrench" aria-hidden="true"></i></span>
+                <div class="detalhes-identidade">
+                  <div class="detalhes-titulo">
+                    <h3 id="detalhes-titulo">{{ item.nome }}</h3>
+                    <span class="tag" [class.ativo]="item.ativo">{{ item.ativo ? 'Ativo' : 'Inativo' }}</span>
+                  </div>
+                  <div class="detalhes-contexto">
+                    <span><i class="pi pi-list-check" aria-hidden="true"></i> {{ item.ativo ? 'Disponível para novas OS' : 'Indisponível para novas seleções' }}</span>
+                  </div>
+                </div>
+              </header>
+              <div class="detalhes-corpo">
+                <div class="descricao">
+                  <h4>Descrição</h4>
+                  <p>{{ item.descricao || 'Sem descrição' }}</p>
+                </div>
+                <div class="informacoes">
+                  <h4>Informações</h4>
+                  <dl class="ficha ficha-servico">
+                    <div><dt><i class="pi pi-calendar" aria-hidden="true"></i> Criado em</dt><dd><time *ngIf="item.criadoEm; else semData" [attr.datetime]="item.criadoEm">{{ item.criadoEm | localeDateTime:'dateNumeric' }}</time></dd></div>
+                    <div><dt><i class="pi pi-pencil" aria-hidden="true"></i> Editado em</dt><dd><time *ngIf="item.atualizadoEm; else semData" [attr.datetime]="item.atualizadoEm">{{ item.atualizadoEm | localeDateTime:'dateTime' }}</time></dd></div>
+                    <div>
+                      <dt><i class="pi pi-link" aria-hidden="true"></i> Uso</dt>
+                      <dd><span [class.uso-sem-vinculos]="!item.quantidadeOs">{{ item.quantidadeOs ?? 0 }} {{ item.quantidadeOs === 1 ? 'OS ativa' : 'OS ativas' }}</span></dd>
+                    </div>
+                    <ng-template #semData>Sem registro</ng-template>
+                  </dl>
+                </div>
+              </div>
+              <div class="acoes-item" role="group" aria-label="Ações do serviço">
+                <div class="acoes-edicao">
+                  <button #acaoEditar pButton type="button" class="p-button-outlined" icon="pi pi-pencil" label="Editar"
+                    [attr.aria-label]="'Editar ' + item.nome" [disabled]="salvando || alterandoId != null"
+                    (click)="abrirEditor(item, acaoEditar)"></button>
+                  <button #acaoDuplicar pButton type="button" class="p-button-outlined" icon="pi pi-copy" label="Duplicar"
+                    [attr.aria-label]="'Duplicar ' + item.nome" [disabled]="salvando || alterandoId != null"
+                    (click)="duplicar(item, acaoDuplicar)"></button>
+                </div>
+                <div class="acoes-disponibilidade">
+                  <button pButton type="button" class="p-button-text" [class.acao-desativar]="item.ativo"
+                  [icon]="alterandoId === item.id ? 'pi pi-spin pi-spinner' : (item.ativo ? 'pi pi-pause' : 'pi pi-play')"
+                  [label]="item.ativo ? 'Desativar' : 'Reativar'" [attr.aria-label]="(item.ativo ? 'Desativar ' : 'Reativar ') + item.nome"
+                    [disabled]="salvando || alterandoId != null" (click)="alternarDisponibilidade(item)"></button>
+                </div>
+              </div>
+            </div>
+          } @empty {
+            <h3 class="sem-resultados detalhes-vazios" id="detalhes-titulo">Nenhum serviço para exibir</h3>
+          }
+          }
+        </section>
+      </div>
+    </ng-container>
+  </section>
+</main>
+
+<p-sidebar [(visible)]="gavetaAberta" position="right" appendTo="body" [style]="{ width: 'min(30rem, 100vw)' }"
+  [blockScroll]="true" [dismissible]="false" [closeOnEscape]="!salvando && !salvandoFinalidade"
+  (onShow)="focarEditor()" (onHide)="restaurarFoco(novo)">
+  <ng-template pTemplate="headless">
+    <div class="editor" role="dialog" aria-modal="true" aria-labelledby="editor-titulo"
+      cdkTrapFocus (keydown.escape)="protegerEnvio($event)">
+      <header class="editor-topo">
+        <h2 id="editor-titulo">{{ editandoId ? 'Editar serviço' : (duplicando ? 'Duplicar serviço' : 'Novo serviço') }}</h2>
+        <button pButton type="button" class="p-button-text p-button-icon-only" icon="pi pi-times"
+          aria-label="Fechar editor" [disabled]="salvando || salvandoFinalidade" (click)="gavetaAberta = false"></button>
+      </header>
+      <form [formGroup]="form" (ngSubmit)="salvar(nome)">
+        <fieldset [disabled]="salvando || alterandoId != null">
+          <div class="campo">
+            <label for="complementar-nome">Nome do serviço</label>
+            <input #nome id="complementar-nome" formControlName="nome" maxlength="120" required
+              [attr.aria-invalid]="form.controls.nome.touched && form.controls.nome.invalid"
+              [attr.aria-describedby]="form.controls.nome.touched && form.controls.nome.invalid ? 'complementar-nome-erro' : null"
+              placeholder="Ex. Limpeza técnica">
+            <small id="complementar-nome-erro" class="erro" *ngIf="form.controls.nome.touched && form.controls.nome.invalid">Informe o nome do serviço.</small>
+          </div>
+          <div class="campo">
+            <label for="complementar-descricao">Descrição <small>opcional</small></label>
+            <textarea id="complementar-descricao" formControlName="descricao" maxlength="500" rows="3"
+              placeholder="Ex. Aplicar após a desmontagem do componente"></textarea>
+          </div>
+          <div class="campo">
+            <label for="complementar-finalidade">Finalidade <small>opcional</small></label>
+            <select id="complementar-finalidade" formControlName="finalidade">
+              <option value="">Sem finalidade definida</option>
+              <option *ngFor="let finalidade of finalidades" [value]="finalidade.id">{{ finalidade.nome }}</option>
+            </select>
+            @if (cadastrandoFinalidade) {
+              <div class="campo">
+                <label for="complementar-nova-finalidade">Nome da finalidade</label>
+                <input id="complementar-nova-finalidade" [formControl]="nomeFinalidade" maxlength="80"
+                  [readOnly]="salvandoFinalidade" (keydown.enter)="$event.preventDefault(); salvarFinalidade()">
+                <small *ngIf="erroFinalidade" class="erro" role="alert">{{ erroFinalidade }}</small>
+                <div class="acoes">
+                  <button pButton type="button" class="p-button-sm" [disabled]="!nomeFinalidade.value.trim() || salvandoFinalidade"
+                    [label]="salvandoFinalidade ? 'Salvando…' : 'Salvar finalidade'" (click)="salvarFinalidade()"></button>
+                  <button pButton type="button" class="p-button-text p-button-sm" label="Cancelar nova finalidade"
+                    [disabled]="salvandoFinalidade" (click)="cancelarCadastroFinalidade()"></button>
+                </div>
+              </div>
+            } @else {
+              <button pButton type="button" class="p-button-text p-button-sm" icon="pi pi-plus"
+                label="Nova finalidade" (click)="abrirCadastroFinalidade()"></button>
+            }
+          </div>
+          <label class="situacao">
+            <input type="checkbox" formControlName="ativo">
+            <span>Disponível para novas OS</span>
+          </label>
+          <div class="acoes">
+            <button pButton type="submit" class="acao-principal" [icon]="editandoId ? 'pi pi-check' : 'pi pi-plus'"
+              [disabled]="cadastrandoFinalidade"
+              [label]="salvando ? 'Salvando…' : (editandoId ? 'Salvar alterações' : 'Salvar serviço')"></button>
+            <button pButton type="button" class="p-button-text" label="Cancelar"
+              [disabled]="salvandoFinalidade" (click)="gavetaAberta = false"></button>
+          </div>
+        </fieldset>
+        <div *ngIf="erro as falha" class="falha-salvar">
+          <i class="pi pi-exclamation-circle" aria-hidden="true"></i>
+          <div>
+            <div role="alert">
+              <strong>{{ falha.titulo }}</strong>
+              <p>{{ falha.orientacao }}</p>
+              <p>Os dados continuam no formulário.</p>
+            </div>
+            <div *ngIf="falha.permiteTentarNovamente" class="falha-acoes">
+              <button pButton type="button" class="p-button-outlined p-button-sm" icon="pi pi-refresh"
+                label="Atualizar catálogo" [disabled]="carregando" (click)="carregar()"></button>
+              <button pButton type="button" class="p-button-text p-button-sm" label="Tentar salvar novamente"
+                [disabled]="carregando || alterandoId != null" (click)="salvar(nome)"></button>
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
+  </ng-template>
+</p-sidebar>
