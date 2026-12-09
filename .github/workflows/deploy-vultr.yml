@@ -1,87 +1,105 @@
-# Deploy automático — Vultr produção (prod.aerosuite.com.br)
-#
-# Secrets (Settings → Secrets → Actions):
-#   VULTR_SSH_PRIVATE_KEY — chave privada SSH (aerosuite_ed25519)
-#
-# Variables:
-#   VULTR_HOST — IP do servidor (ex.: 216.238.102.195)
-#   VULTR_SSH_USER — opcional (default: root)
-#
-# Disparo: push em desenv (job deploy-vultr no CI) ou manual (workflow_dispatch).
-# Nota: workflow_run exige este ficheiro na branch default (master) para funcionar.
-
 name: Deploy Vultr production
 
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-    branches: [desenv]
+    branches: [master]
+  schedule:
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
 
 concurrency:
   group: deploy-vultr-production
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Deploy to Vultr
-    runs-on: ubuntu-latest
-    if: >
-      github.event_name == 'workflow_dispatch' ||
+  detect:
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name != 'workflow_run' ||
       (github.event.workflow_run.conclusion == 'success' &&
-       github.event.workflow_run.head_branch == 'desenv')
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_repository.full_name == github.repository))
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.release.outputs.sha }}
+    steps:
+      - name: Detect approved production revision
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          PUBLIC_URL: ${{ vars.VULTR_PUBLIC_URL || 'https://prod.aerosuite.com.br' }}
+        run: |
+          set -euo pipefail
+          sha=$(gh api "repos/$REPOSITORY/branches/master" --jq '.commit.sha')
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          published=$(curl -fsS --max-time 15 "$PUBLIC_URL/api/public/deployment?check=$(date +%s)" | jq -er '.commitSha')
+          if [[ "$published" == "$sha" ]]; then exit 0; fi
+          passed=$(gh api -X GET "repos/$REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f branch=master -f event=push -f status=success -f head_sha="$sha" --jq '.total_count')
+          if (( passed == 0 )); then
+            echo "Aguardando CI bem-sucedido para $sha."
+            exit 0
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  deploy:
+    name: Deploy blue-green to Vultr
+    needs: detect
+    if: needs.detect.outputs.sha != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     environment: production
     steps:
       - uses: actions/checkout@v5
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && github.sha || github.event.workflow_run.head_sha }}
+          ref: ${{ needs.detect.outputs.sha }}
+          persist-credentials: false
 
       - name: Bundle repository
-        run: |
-          git rev-parse HEAD > backend/src/main/resources/deployment-sha.txt
-          tar -czf /tmp/aerosuite-repo.tgz \
-            --exclude=./node_modules \
-            --exclude=./frontend/node_modules \
-            --exclude=./backend/target \
-            --exclude=./.git \
-            --exclude=./.cursor \
-            --exclude=./dist \
-            --exclude=./frontend/dist \
-            --exclude=./.env \
-            --exclude=./.env.production \
-            --exclude=./tmp \
-            .
+        run: git archive --format=tar.gz --output=/tmp/aerosuite-release.tgz HEAD
 
       - name: Prepare SSH key
         env:
           SSH_PRIVATE_KEY: ${{ secrets.VULTR_SSH_PRIVATE_KEY }}
         run: |
-          if [ -z "${SSH_PRIVATE_KEY}" ]; then
-            echo "ERRO: configure o secret VULTR_SSH_PRIVATE_KEY no repositório."
-            exit 1
-          fi
+          test -n "$SSH_PRIVATE_KEY"
           mkdir -p ~/.ssh
-          printf '%s\n' "${SSH_PRIVATE_KEY}" > ~/.ssh/vultr_deploy
-          chmod 600 ~/.ssh/vultr_deploy
+          (umask 077; printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/vultr_deploy)
 
       - name: Upload and deploy
         env:
           VULTR_HOST: ${{ vars.VULTR_HOST }}
           VULTR_SSH_USER: ${{ vars.VULTR_SSH_USER || 'root' }}
+          PUBLIC_URL: ${{ vars.VULTR_PUBLIC_URL || 'https://prod.aerosuite.com.br' }}
+          RELEASE_SHA: ${{ needs.detect.outputs.sha }}
         run: |
-          if [ -z "${VULTR_HOST}" ]; then
-            echo "ERRO: configure a variable VULTR_HOST (IP do Vultr)."
-            exit 1
-          fi
-          SSH_OPTS="-i ~/.ssh/vultr_deploy -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
-          scp ${SSH_OPTS} /tmp/aerosuite-repo.tgz "${VULTR_SSH_USER}@${VULTR_HOST}:/tmp/aerosuite-repo.tgz"
-          scp ${SSH_OPTS} scripts/deploy/vultr-deploy.sh "${VULTR_SSH_USER}@${VULTR_HOST}:/tmp/vultr-deploy.sh"
-          ssh ${SSH_OPTS} "${VULTR_SSH_USER}@${VULTR_HOST}" "chmod +x /tmp/vultr-deploy.sh && INSTALL_DIR=/opt/aerosuite TARBALL=/tmp/aerosuite-repo.tgz bash /tmp/vultr-deploy.sh"
+          set -euo pipefail
+          test -n "$VULTR_HOST"
+          [[ "$PUBLIC_URL" =~ ^https://[a-zA-Z0-9.-]+$ ]]
+          ssh_opts=(-i ~/.ssh/vultr_deploy -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
+          destination="$VULTR_SSH_USER@$VULTR_HOST"
+          upload=$(ssh "${ssh_opts[@]}" "$destination" 'mktemp -d /tmp/aerosuite-release.XXXXXXXX')
+          [[ "$upload" =~ ^/tmp/aerosuite-release\.[a-zA-Z0-9]+$ ]]
+          scp "${ssh_opts[@]}" /tmp/aerosuite-release.tgz scripts/deploy/vultr-blue-green.sh "$destination:$upload/"
+          ssh "${ssh_opts[@]}" "$destination" bash -s -- "${upload}" "${RELEASE_SHA}" "${PUBLIC_URL}" <<'REMOTE'
+          set -euo pipefail
+          trap 'rm -f -- "$1/aerosuite-release.tgz" "$1/vultr-blue-green.sh"; rmdir -- "$1"' EXIT
+          INSTALL_DIR=/opt/aerosuite TARBALL="$1/aerosuite-release.tgz" RELEASE_SHA="$2" PUBLIC_URL="$3" \
+            bash "$1/vultr-blue-green.sh"
+          REMOTE
 
-      - name: Smoke public URL
+      - name: Confirm production version
         env:
-          VULTR_PUBLIC_URL: ${{ vars.VULTR_PUBLIC_URL || 'https://prod.aerosuite.com.br' }}
+          PUBLIC_URL: ${{ vars.VULTR_PUBLIC_URL || 'https://prod.aerosuite.com.br' }}
+          RELEASE_SHA: ${{ needs.detect.outputs.sha }}
         run: |
-          curl -sfI "${VULTR_PUBLIC_URL}/" | head -3
-          curl -sf "${VULTR_PUBLIC_URL}/api/public/deployment" | head -c 200
+          set -euo pipefail
+          curl -fsS --max-time 15 "$PUBLIC_URL/api/public/deployment?check=$(date +%s)" |
+            jq -e --arg sha "$RELEASE_SHA" '.commitSha == $sha'

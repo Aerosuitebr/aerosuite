@@ -38,7 +38,7 @@ public class MarketingWhatsAppResource {
         return execute(() -> service.sendAndDisconnect(
                 request != null ? request.sessionKey : null,
                 request != null
-                        ? new ContactRequest(request.name, request.company, request.interest)
+                        ? new ContactRequest(request.name, request.company, request.interest, request.message)
                         : null));
     }
 
@@ -82,5 +82,6 @@ public class MarketingWhatsAppResource {
         public String name;
         public String company;
         public String interest;
+        public String message;
     }
 }

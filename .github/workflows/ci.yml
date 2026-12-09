@@ -1,4 +1,4 @@
-# CI — push em desenv: build + testes + a11y + deploy Vultr.
+# CI — build, testes e auditoria de acessibilidade.
 name: CI
 
 on:
@@ -72,7 +72,7 @@ jobs:
 
   a11y:
     name: A11y (axe + flows)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [frontend]
     defaults:
       run:
@@ -97,66 +97,9 @@ jobs:
           A11Y_FLOW_SCOPE: full
         run: npm run a11y:flow-full
 
-  deploy-vultr:
-    name: Deploy Vultr production
-    runs-on: ubuntu-latest
-    needs: [backend, frontend, menu-i18n-audit, a11y]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/desenv'
-    environment: production
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Bundle repository
-        run: |
-          tar -czf /tmp/aerosuite-repo.tgz \
-            --exclude=./node_modules \
-            --exclude=./frontend/node_modules \
-            --exclude=./backend/target \
-            --exclude=./.git \
-            --exclude=./.cursor \
-            --exclude=./dist \
-            --exclude=./frontend/dist \
-            --exclude=./.env \
-            --exclude=./.env.production \
-            --exclude=./tmp \
-            .
-
-      - name: Prepare SSH key
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.VULTR_SSH_PRIVATE_KEY }}
-        run: |
-          if [ -z "${SSH_PRIVATE_KEY}" ]; then
-            echo "ERRO: configure o secret VULTR_SSH_PRIVATE_KEY no repositório."
-            exit 1
-          fi
-          mkdir -p ~/.ssh
-          printf '%s\n' "${SSH_PRIVATE_KEY}" > ~/.ssh/vultr_deploy
-          chmod 600 ~/.ssh/vultr_deploy
-
-      - name: Upload and deploy
-        env:
-          VULTR_HOST: ${{ vars.VULTR_HOST }}
-          VULTR_SSH_USER: ${{ vars.VULTR_SSH_USER || 'root' }}
-        run: |
-          if [ -z "${VULTR_HOST}" ]; then
-            echo "ERRO: configure a variable VULTR_HOST (IP do Vultr)."
-            exit 1
-          fi
-          SSH_OPTS="-i ~/.ssh/vultr_deploy -o StrictHostKeyChecking=accept-new -o BatchMode=yes"
-          scp ${SSH_OPTS} /tmp/aerosuite-repo.tgz "${VULTR_SSH_USER}@${VULTR_HOST}:/tmp/aerosuite-repo.tgz"
-          scp ${SSH_OPTS} scripts/deploy/vultr-deploy.sh "${VULTR_SSH_USER}@${VULTR_HOST}:/tmp/vultr-deploy.sh"
-          ssh ${SSH_OPTS} "${VULTR_SSH_USER}@${VULTR_HOST}" "chmod +x /tmp/vultr-deploy.sh && INSTALL_DIR=/opt/aerosuite TARBALL=/tmp/aerosuite-repo.tgz bash /tmp/vultr-deploy.sh"
-
-      - name: Smoke public URL
-        env:
-          VULTR_PUBLIC_URL: ${{ vars.VULTR_PUBLIC_URL || 'https://prod.aerosuite.com.br' }}
-        run: |
-          curl -sfI "${VULTR_PUBLIC_URL}/" | head -3
-          curl -sf "${VULTR_PUBLIC_URL}/api/public/deployment" | head -c 200
-
   e2e:
     name: E2E (Playwright)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [backend, frontend, menu-i18n-audit]
     if: github.event_name == 'workflow_dispatch'
     steps:

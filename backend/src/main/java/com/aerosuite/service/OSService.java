@@ -55,6 +55,8 @@ import java.util.stream.Collectors;
 
 @ApplicationScoped
 public class OSService {
+    @Inject UsuarioPerfilService usuarioPerfisDebito;
+    @Inject com.aerosuite.security.InternalUserContext usuarioDebito;
     @Inject FerramentaService ferramentas;
     @Inject OperacaoProntidaoGuard operacaoProntidao;
     @Inject OsAccessPolicy osAccess;
@@ -173,13 +175,17 @@ public class OSService {
         if (dto == null || entity == null || entity.tipoServico == null || entity.tipoServico.trim().isEmpty()) {
             return;
         }
-        TipoServico tipoServico = lookup.resolve(entity.tipoServico.trim());
+        TipoServico tipoServico = entity.tipoServicoCatalogoId == null
+                ? lookup.resolve(entity.tipoServico.trim()) : lookup.byId.get(entity.tipoServicoCatalogoId);
         if (tipoServico != null && tipoServico.id != null) {
             dto.tipoServicoId = tipoServico.id;
             dto.tipoServicoObj = new com.aerosuite.dto.TipoServicoDto(
                 tipoServico.id,
                 tipoServico.nome,
-                tipoServico.isActive != null ? tipoServico.isActive : true
+                tipoServico.isActive != null ? tipoServico.isActive : true,
+                tipoServico.fabricanteId,
+                tipoServico.checklistObrigatorio,
+                dto.fabricanteNome
             );
         }
     }
@@ -190,14 +196,14 @@ public class OSService {
 
         static TipoServicoLookup loadActive() {
             TipoServicoLookup lookup = new TipoServicoLookup();
-            List<TipoServico> tipos = TipoServico.find("isActive = ?1", true).list();
+            List<TipoServico> tipos = TipoServico.ativosVisiveis();
             if (tipos != null) {
                 for (TipoServico ts : tipos) {
                     if (ts == null || ts.id == null) {
                         continue;
                     }
                     lookup.byId.put(ts.id, ts);
-                    if (ts.nome != null) {
+                    if (ts.nome != null && ts.fabricanteId == null) {
                         lookup.byNameLower.put(ts.nome.trim().toLowerCase(java.util.Locale.ROOT), ts);
                     }
                 }
@@ -504,6 +510,8 @@ public class OSService {
             entity.dtAbertura = java.time.LocalDate.now();
         }
         entity.tenantId = TenantConstants.tenantIdOf(currentTenantId());
+        OsChecklistInspecao.selecionar(entity, dto.tipoServicoId);
+        if (entity.dataConclusaoServ != null || entity.dataFechamento != null) OsChecklistInspecao.exigirConcluido(entity);
         if (entity.idOs == null || entity.idOs == 0) {
             entity.idOs = alocarProximoIdOs(entity.tenantId);
         } else {
@@ -631,8 +639,8 @@ public class OSService {
         replaceTarefasDadosTecnicos(entity.id, dto);
         // Kit FCU em modo tolerante: faltas são sinalizadas pela notificação de déficit (logo abaixo),
         // não devem bloquear a criação da OS.
-        if (!Boolean.TRUE.equals(dto.naoAtualizarEstoque)) try {
-            osEstoqueSaidaAutomacaoService.registrarKitFcuAposSalvarOs(entity, currentUserId, currentUserName);
+        if (Boolean.FALSE.equals(dto.naoAtualizarEstoque) && podeControlarDebitoEstoqueOs()) try {
+            result.kitDebitoResultado = osEstoqueSaidaAutomacaoService.debitarKitFcuComResultado(entity, currentUserId, currentUserName);
         } catch (Exception e) {
             LOG.warnf(e, "OSService.create - kit FCU não baixado totalmente (OS %s, FCU %s): %s",
                     entity.id, entity.idFcu, e.getMessage());
@@ -659,6 +667,7 @@ public class OSService {
     }
 
     private void conferirFechamento(OS os) {
+        OsChecklistInspecao.exigirConcluido(os);
         conferirFerramentas(os);
         operacaoProntidao.conferir(os.id, "ENTREGA");
     }
@@ -667,6 +676,7 @@ public class OSService {
     public OSDto update(Long id, OSDto dto) {
         
         OS entity = requireOS(id);
+        OS.getEntityManager().refresh(entity, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
         registroEncerradoGuard.assertMutacaoPermitida(entity);
         if (dto == null) throw new jakarta.ws.rs.BadRequestException("Informe os dados da OS.");
         String escopo = osAccess.escopo(entity);
@@ -675,11 +685,7 @@ public class OSService {
             if (Boolean.FALSE.equals(dto.isActive)) throw new jakarta.ws.rs.ForbiddenException("Sem permissão para excluir OS.");
             OS anterior = copiarOS(entity);
             if ("MECANICO".equals(escopo)) {
-                if (dto.tipoServicoId != null) {
-                    TipoServico tipo = TipoServico.find("id = ?1 and isActive = true", dto.tipoServicoId).firstResult();
-                    if (tipo == null) throw new jakarta.ws.rs.BadRequestException("Tipo de serviço inválido.");
-                    entity.tipoServico = tipo.nome;
-                }
+                OsChecklistInspecao.selecionar(entity, dto.tipoServicoId);
                 entity.inicioServico = dto.inicioServico; entity.fimServico = dto.fimServico;
                 if (dto.dataFechamento != null) conferirFechamento(entity);
                 entity.dataFechamento = dto.dataFechamento;
@@ -711,9 +717,14 @@ public class OSService {
         // Salvar o valor atual de isActive antes do update
         Boolean currentIsActive = entity.isActive;
         entity.jaEditada = true;
-        if (dto.dataFechamento != null) conferirFechamento(entity);
-        else if (dto.dataConclusaoServ != null && entity.dataConclusaoServ == null) conferirFerramentas(entity);
+        boolean novaConclusao = dto.dataConclusaoServ != null && entity.dataConclusaoServ == null;
         mapper.updateEntityFromDto(dto, entity);
+        OsChecklistInspecao.selecionar(entity, dto.tipoServicoId != null ? dto.tipoServicoId : entity.tipoServicoCatalogoId);
+        if (dto.dataFechamento != null) conferirFechamento(entity);
+        else if (novaConclusao) {
+            OsChecklistInspecao.exigirConcluido(entity);
+            conferirFerramentas(entity);
+        }
         entity.updatedAt = LocalDateTime.now();
         // Restaurar o valor de isActive (não permitir alterar diretamente pelo update normal)
         entity.isActive = currentIsActive;
@@ -765,15 +776,10 @@ public class OSService {
 
         boolean notificarSolicitacaoTrocaUpd = replaceSolicitacaoTrocasItems(entity.id, dto);
         replaceTarefasDadosTecnicos(entity.id, dto);
-        // Kit FCU só dispara no update quando o FCU é DEFINIDO AGORA (estava nulo/zero antes).
-        // Edição de OS que já tinha FCU não deve voltar a tentar consumir o kit (evita falhas em OS
-        // legadas e duplo débito; idempotência por chave já protege casos dentro do mesmo fluxo).
-        boolean pularKitEstoqueUpd = Boolean.TRUE.equals(dto.naoAtualizarEstoque);
-        boolean fcuRecemAdicionada = (osAnterior == null || osAnterior.idFcu == null || osAnterior.idFcu <= 0)
-                && entity != null && entity.idFcu != null && entity.idFcu > 0;
-        if (fcuRecemAdicionada && !pularKitEstoqueUpd) {
+        if (Boolean.FALSE.equals(dto.naoAtualizarEstoque) && podeControlarDebitoEstoqueOs()) {
             try {
-                osEstoqueSaidaAutomacaoService.registrarKitFcuAposSalvarOs(entity, currentUserId, currentUserName);
+                result.kitDebitoResultado = osEstoqueSaidaAutomacaoService
+                        .debitarKitFcuComResultado(entity, currentUserId, currentUserName);
             } catch (Exception e) {
                 // Não propagar: a OS já foi atualizada e auditada. Apenas registra para suporte.
                 LOG.warnf(e, "OSService.update - kit FCU não baixado automaticamente (OS %s, FCU %s): %s",
@@ -948,29 +954,43 @@ public class OSService {
         return mapper.toDto(entity);
     }
 
-    public List<OSPendenteTrocaPagamentoDto> listPendentesPagamentoTrocas() {
+    public List<OSPendenteTrocaPagamentoDto> listPendentesPagamentoTrocas(boolean incluirConfirmados) {
         if (!podeMarcarPagoTrocas()) {
             throw new ForbiddenException(ApiI18nMessages.encode(ApiI18nMessages.OS_TROCA_PAGAMENTO_FORBIDDEN));
         }
         @SuppressWarnings("unchecked")
         List<Object[]> rows = nativeQueryTenant.bindFilterTid(em.createNativeQuery(
                 """
-                SELECT o.id, o.id_os, o.cliente_nome, COUNT(i.id)
+                SELECT o.id, o.id_os, o.cliente_nome, o.num_os_original,
+                       SUM(CASE WHEN COALESCE(i.pago, 0) = 0 THEN 1 ELSE 0 END) AS pendentes,
+                       SUM(CASE WHEN i.pago = 1 THEN 1 ELSE 0 END) AS confirmados,
+                       SUM(CASE WHEN COALESCE(i.pago, 0) = 0
+                                 AND i.valor_total IS NULL AND i.valor_unitario IS NULL
+                                THEN 1 ELSE 0 END) AS sem_valor,
+                       SUM(CASE WHEN COALESCE(i.pago, 0) = 0
+                                THEN COALESCE(i.valor_total, i.valor_unitario * i.quantidade) END) AS valor_pendente,
+                       CAST(MIN(CASE WHEN COALESCE(i.pago, 0) = 0 THEN i.created_at END) AS DATE) AS primeira_pendencia
                 FROM os o
                 INNER JOIN os_solicitacao_troca_item i ON i.os_id = o.id
-                WHERE o.is_active = 1 AND o.tenant_id = :filterTid AND (i.pago IS NULL OR i.pago = 0)
-                GROUP BY o.id, o.id_os, o.cliente_nome
+                WHERE o.is_active = 1 AND o.tenant_id = :filterTid
+                GROUP BY o.id, o.id_os, o.cliente_nome, o.num_os_original
+                HAVING :incluirConfirmados = 1 OR SUM(CASE WHEN COALESCE(i.pago, 0) = 0 THEN 1 ELSE 0 END) > 0
                 ORDER BY o.id DESC
                 """
-        )).getResultList();
+        )).setParameter("incluirConfirmados", incluirConfirmados ? 1 : 0).getResultList();
         List<OSPendenteTrocaPagamentoDto> out = new ArrayList<>();
+        LocalDate hoje = LocalDate.now(java.time.ZoneId.of("America/Sao_Paulo"));
         for (Object row : rows) {
             Object[] r = (Object[]) row;
             Long oid = ((Number) r[0]).longValue();
             Integer idOs = r[1] != null ? ((Number) r[1]).intValue() : null;
             String cliente = r[2] != null ? r[2].toString() : null;
-            int cnt = r[3] != null ? ((Number) r[3]).intValue() : 0;
-            out.add(new OSPendenteTrocaPagamentoDto(oid, idOs, cliente, cnt));
+            BigDecimal valor = r[7] == null ? null : new BigDecimal(r[7].toString());
+            LocalDate primeiraPendencia = toLocalDateSql(r[8]);
+            Integer dias = primeiraPendencia == null ? null : (int) Math.max(0,
+                    java.time.temporal.ChronoUnit.DAYS.between(primeiraPendencia, hoje));
+            out.add(new OSPendenteTrocaPagamentoDto(oid, idOs, cliente, (String) r[3],
+                    ((Number) r[4]).intValue(), ((Number) r[5]).intValue(), ((Number) r[6]).intValue(), valor, dias));
         }
         return out;
     }
@@ -1142,6 +1162,33 @@ public class OSService {
         tarefaDadoTecnicoService.replaceParaOs(osId, dto.tarefasDadosTecnicos, uid);
     }
 
+    /** Suprimento / Admin / Diretor: autorizados a decidir e executar débito do kit FCU. */
+    private boolean podeControlarDebitoEstoqueOs() {
+        if (usuarioDebito.getUserId() == null) return false;
+        Usuario u = Usuario.findById(usuarioDebito.getUserId());
+        if (u == null) {
+            return false;
+        }
+        return usuarioPerfisDebito.efetivos(u).stream()
+                .anyMatch(p -> Set.of("ADMIN", "ADMINISTRADOR", "DIRETOR", "SUPRIMENTO").contains(p.getCodigo()));
+    }
+
+    /**
+     * Debita o kit FCU da OS sob demanda (acesso posterior do Suprimento).
+     */
+    @Transactional
+    public com.aerosuite.dto.KitFcuDebitoResultadoDto debitarKitEstoqueOs(Long osId) {
+        if (!podeControlarDebitoEstoqueOs()) {
+            throw new ForbiddenException(
+                    "Apenas Suprimento, Administrador ou Diretor podem debitar o kit FCU no estoque.");
+        }
+        OS entity = OS.findById(osId);
+        if (entity == null) {
+            throw new NotFoundException("OS with id " + osId + " not found");
+        }
+        return osEstoqueSaidaAutomacaoService.debitarKitFcuComResultado(entity, currentUserId, currentUserName);
+    }
+
     private void attachTrocasToDto(OSDto dto, Long osId) {
         if (dto == null || osId == null) {
             return;
@@ -1210,8 +1257,10 @@ public class OSService {
         boolean can = podeMarcarPagoTrocas();
         List<OsSolicitacaoTrocaItem> existing = OsSolicitacaoTrocaItem.list("osId = ?1 order by ordem asc, id asc", osId);
         Map<Long, Boolean> pagoByOldId = new HashMap<>();
+        Map<Long, LocalDateTime> inicioPendenciaPorId = new HashMap<>();
         for (OsSolicitacaoTrocaItem e : existing) {
             pagoByOldId.put(e.id, e.pago);
+            if (!Boolean.TRUE.equals(e.pago)) inicioPendenciaPorId.put(e.id, e.createdAt);
         }
 
         List<OSSolicitacaoTrocaItemDto> incoming = new ArrayList<>();
@@ -1276,6 +1325,7 @@ public class OSService {
                 }
             }
             row.pago = p;
+            if (!Boolean.TRUE.equals(p)) row.createdAt = inicioPendenciaPorId.get(it.id);
             row.persist();
             idx++;
         }

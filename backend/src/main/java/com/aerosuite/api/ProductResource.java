@@ -79,6 +79,20 @@ public class ProductResource {
         return Response.created(URI.create("/api/products/" + created.id())).entity(created).build();
     }
 
+    @POST @Path("/import/preview")
+    public List<ProductService.ImportReview> reviewImport(List<ProductService.ImportRow> rows) {
+        return service.reviewImport(rows);
+    }
+
+    @POST @Path("/import")
+    public Response importProducts(List<ProductService.ImportRow> rows) {
+        var review = service.importProducts(rows);
+        if (review.stream().anyMatch(row -> !row.issues().isEmpty())) {
+            return Response.status(Response.Status.CONFLICT).entity(review).build();
+        }
+        return Response.status(Response.Status.CREATED).entity(Map.of("created", review.size())).build();
+    }
+
     @PUT @Path("/{id}")
     public ProductDto update(@PathParam("id") Integer id, ProductDto dto) {
         // Se o body contém isActive=false, fazer soft delete

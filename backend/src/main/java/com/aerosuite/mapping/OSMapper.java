@@ -48,11 +48,12 @@ public abstract class OSMapper {
     @Mapping(target = "modelo", ignore = true)
     @Mapping(target = "pn", ignore = true)
     @Mapping(target = "nomeFabricante", ignore = true)
-    @Mapping(target = "tipoServicoId", ignore = true)
+    @Mapping(target = "tipoServicoId", source = "tipoServicoCatalogoId")
     @Mapping(target = "tipoServicoObj", ignore = true)
     @Mapping(target = "solicitacaoTrocasItens", ignore = true)
     @Mapping(target = "tarefasDadosTecnicos", ignore = true)
     @Mapping(target = "crsEmitido", ignore = true)
+    @Mapping(target = "kitDebitoResultado", ignore = true)
     public abstract OSDto toDto(OS entity);
 
     @AfterMapping
@@ -115,6 +116,10 @@ public abstract class OSMapper {
     @Mapping(target = "execucaoPausadaEm", ignore = true)
     @Mapping(target = "execucaoFinalizadaEm", ignore = true)
     @Mapping(target = "jaEditada", ignore = true)
+    @Mapping(target = "tipoServicoCatalogoId", ignore = true)
+    @Mapping(target = "checklistInspecao", ignore = true)
+    @Mapping(target = "panesPiloto", ignore = true)
+    @Mapping(target = "panesMecanico", ignore = true)
     public abstract OS toEntity(OSDto dto);
 
     @AfterMapping
@@ -163,7 +168,7 @@ public abstract class OSMapper {
             // Se tipoServicoId está definido, buscar o nome do TipoServico
             if (dto.tipoServicoId != null) {
                 try {
-                    TipoServico tipoServico = TipoServico.find("id = ?1 and isActive = ?2", dto.tipoServicoId, true).firstResult();
+                    TipoServico tipoServico = TipoServico.buscarVisivel(dto.tipoServicoId, true);
                     if (tipoServico != null && tipoServico.nome != null) {
                         entity.tipoServico = tipoServico.nome;
                         return;
@@ -211,6 +216,10 @@ public abstract class OSMapper {
     @Mapping(target = "execucaoPausadaEm", ignore = true)
     @Mapping(target = "execucaoFinalizadaEm", ignore = true)
     @Mapping(target = "jaEditada", ignore = true)
+    @Mapping(target = "tipoServicoCatalogoId", ignore = true)
+    @Mapping(target = "checklistInspecao", ignore = true)
+    @Mapping(target = "panesPiloto", ignore = true)
+    @Mapping(target = "panesMecanico", ignore = true)
     public abstract void updateEntityFromDto(OSDto dto, @MappingTarget OS entity);
 
     @AfterMapping
@@ -259,7 +268,7 @@ public abstract class OSMapper {
             // Se tipoServicoId está definido, buscar o nome do TipoServico
             if (dto.tipoServicoId != null) {
                 try {
-                    TipoServico tipoServico = TipoServico.find("id = ?1 and isActive = ?2", dto.tipoServicoId, true).firstResult();
+                    TipoServico tipoServico = TipoServico.buscarVisivel(dto.tipoServicoId, true);
                     if (tipoServico != null && tipoServico.nome != null) {
                         entity.tipoServico = tipoServico.nome;
                         return;

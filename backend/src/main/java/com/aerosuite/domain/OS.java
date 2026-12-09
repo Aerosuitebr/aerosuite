@@ -16,6 +16,19 @@ public class OS extends PanacheEntityBase {
     public String mecanicoAtribuidoPorNome;
     public LocalDateTime mecanicoAtribuidoEm;
     public String statusExecucao;
+
+    @Column(name = "tipo_servico_catalogo_id")
+    public Integer tipoServicoCatalogoId;
+
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "checklist_inspecao", columnDefinition = "json")
+    public ItemInspecao[] checklistInspecao;
+
+    @Column(name = "panes_piloto", columnDefinition = "TEXT")
+    public String panesPiloto;
+
+    @Column(name = "panes_mecanico", columnDefinition = "TEXT")
+    public String panesMecanico;
     public LocalDateTime execucaoIniciadaEm;
     public LocalDateTime execucaoPausadaEm;
     public LocalDateTime execucaoFinalizadaEm;

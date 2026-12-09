@@ -21,6 +21,67 @@ public class OsExecucaoService {
     @Inject InternalUserContext user;
     @Inject OSMapper mapper;
     @Inject OsRegistroEncerradoGuard encerrado;
+    public record MarcacaoChecklist(String itemId, Boolean concluido) {}
+    public record Panes(String piloto, String mecanico, String pilotoAnterior, String mecanicoAnterior) {}
+
+    @Transactional
+    public OSDto marcarChecklist(Long id, MarcacaoChecklist marcacao) {
+        OS os = bloquearInspecao(id);
+        if (marcacao == null || marcacao.concluido() == null || os.checklistInspecao == null) {
+            throw new BadRequestException("Item de inspeção inválido.");
+        }
+        ItemInspecao[] itens = os.checklistInspecao.clone();
+        for (int i = 0; i < itens.length; i++) {
+            ItemInspecao item = itens[i];
+            if (!item.id().equals(marcacao.itemId())) continue;
+            if (marcacao.concluido() != (item.concluidoEm() != null)) {
+                itens[i] = new ItemInspecao(item.id(), item.categoria(), item.descricao(),
+                        marcacao.concluido() ? user.getUserId() : null,
+                        marcacao.concluido() ? user.getNome() : null,
+                        marcacao.concluido() ? LocalDateTime.now() : null);
+                os.checklistInspecao = itens;
+                evento(os, marcacao.concluido() ? "CHECKLIST_CONCLUIR" : "CHECKLIST_REABRIR", item.id());
+            }
+            return mapper.toDto(os);
+        }
+        throw new BadRequestException("Item de inspeção inválido.");
+    }
+
+    @Transactional
+    public OSDto salvarPanes(Long id, Panes panes) {
+        OS os = bloquearInspecao(id);
+        if (panes == null) throw new BadRequestException("Informe as panes da OS.");
+        String piloto = textoPanes(panes.piloto());
+        String mecanico = textoPanes(panes.mecanico());
+        if (Objects.equals(piloto, os.panesPiloto) && Objects.equals(mecanico, os.panesMecanico)) {
+            return mapper.toDto(os);
+        }
+        if (!Objects.equals(panes.pilotoAnterior(), os.panesPiloto) || !Objects.equals(panes.mecanicoAnterior(), os.panesMecanico)) {
+            throw new ClientErrorException("As panes foram atualizadas por outro usuário. Reabra a OS antes de salvar.", 409);
+        }
+        os.panesPiloto = piloto;
+        os.panesMecanico = mecanico;
+        evento(os, "PANES_ATUALIZAR", null);
+        return mapper.toDto(os);
+    }
+
+    private OS bloquearInspecao(Long id) {
+        OS os = bloquear(id);
+        if (!podeGerir() && (user.getUserId() == null || !Objects.equals(os.mecanicoResponsavelId, user.getUserId()))) {
+            throw new ForbiddenException("Somente a gestão e o mecânico responsável podem atualizar a inspeção.");
+        }
+        if (os.execucaoFinalizadaEm != null || os.dataConclusaoServ != null || os.dataFechamento != null) {
+            throw new BadRequestException("A execução desta OS já foi concluída.");
+        }
+        return os;
+    }
+
+    private String textoPanes(String texto) {
+        if (texto == null || texto.isBlank()) return null;
+        if (texto.length() > 10000) throw new BadRequestException("O relato de panes excede 10.000 caracteres.");
+        return texto.trim();
+    }
+
     public record Mecanico(Integer id, String nome, String email) {}
     public record Carga(Integer mecanicoId, String mecanicoNome, long atribuidasPeriodo, long emAndamentoPeriodo, long concluidasPeriodo, long cargaAtual) {}
     public record Dashboard(String periodo, LocalDate dataInicio, LocalDate dataFim, long totalSemAtribuicao,
@@ -51,7 +112,7 @@ public class OsExecucaoService {
     }
     private OS bloquear(Long id) {
         OS os = tenants.requireOS(id);
-        OS.getEntityManager().lock(os, LockModeType.PESSIMISTIC_WRITE);
+        OS.getEntityManager().refresh(os, LockModeType.PESSIMISTIC_WRITE);
         if (!Boolean.TRUE.equals(os.isActive)) throw new BadRequestException("OS inativa.");
         encerrado.assertMutacaoPermitida(os);
         return os;
@@ -68,6 +129,7 @@ public class OsExecucaoService {
         if (acao.equals("pausar")) os.execucaoPausadaEm = agora;
         if (acao.equals("retomar")) os.execucaoPausadaEm = null;
         if (acao.equals("finalizar")) {
+            OsChecklistInspecao.exigirConcluido(os);
             ferramentas.exigirOsSemPendencias(os.id);
             os.execucaoFinalizadaEm = agora;
         }
@@ -118,6 +180,18 @@ public class OsExecucaoService {
     public List<OSDto> listarCarga(Integer mecanicoId, String periodo, String tipo) {
         exigirGestao(); LocalDate inicio = inicioPeriodo(periodo, LocalDate.now());
         return ativas().stream().filter(o -> Objects.equals(o.mecanicoResponsavelId, mecanicoId) && filtrar(o, inicio, tipo)).map(mapper::toDto).toList();
+    }
+    public List<OSDto> listarCargaEquipe(String periodo, String tipo) {
+        exigirGestao();
+        if ("EM_ANDAMENTO".equals(tipo)) {
+            return ativas().stream().filter(o -> "EM_ANDAMENTO".equals(o.statusExecucao)).map(mapper::toDto).toList();
+        }
+        if (!"CONCLUIDAS".equals(tipo)) throw new BadRequestException("Tipo de carga inválido.");
+        LocalDate inicio = inicioPeriodo(periodo, LocalDate.now());
+        var ids = mecanicos().stream().map(Mecanico::id).collect(java.util.stream.Collectors.toSet());
+        return ativas().stream()
+                .filter(o -> ids.contains(o.mecanicoResponsavelId) && filtrar(o, inicio, tipo))
+                .map(mapper::toDto).toList();
     }
     public Dashboard dashboard(String periodo) {
         exigirGestao(); LocalDate inicio = inicioPeriodo(periodo, LocalDate.now()); List<OS> todas = ativas();

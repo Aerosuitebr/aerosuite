@@ -4,6 +4,8 @@ import com.aerosuite.domain.OS;
 import com.aerosuite.domain.OsKitFcuDeficit;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+import jakarta.enterprise.event.Observes;
+import jakarta.enterprise.event.TransactionPhase;
 import jakarta.transaction.Transactional;
 
 /**
@@ -11,6 +13,8 @@ import jakarta.transaction.Transactional;
  */
 @ApplicationScoped
 public class CapacidadeFilaSyncService {
+
+    record DeficitAtualizado(Long osId) {}
 
     @Inject
     CapacidadeFilaNotificacaoService capacidadeFilaNotificacaoService;
@@ -23,7 +27,8 @@ public class CapacidadeFilaSyncService {
      * </ul>
      */
     @Transactional(Transactional.TxType.REQUIRES_NEW)
-    public void aplicarRegraDeficitKit(Long osId) {
+    void aplicarRegraDeficitKit(@Observes(during = TransactionPhase.AFTER_SUCCESS) DeficitAtualizado evento) {
+        Long osId = evento.osId();
         if (osId == null) {
             return;
         }

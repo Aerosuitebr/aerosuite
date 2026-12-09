@@ -4,7 +4,6 @@ import com.aerosuite.domain.OS;
 import com.aerosuite.domain.OsKitFcuDeficit;
 import com.aerosuite.dto.KitFcuDeficitItemDto;
 import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.inject.Inject;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import jakarta.transaction.Transactional;
@@ -27,9 +26,6 @@ public class OsKitFcuDeficitWriter {
     @PersistenceContext
     EntityManager em;
 
-    @Inject
-    CapacidadeFilaSyncService capacidadeFilaSync;
-
     /**
      * Substitui os registros de déficit do kit FCU para a OS informada (limpa antigos e grava novos).
      * Roda em transação separada: se algo falhar aqui, a transação principal (do save da OS) não é afetada.
@@ -49,7 +45,6 @@ public class OsKitFcuDeficitWriter {
             return;
         }
         if (itens == null || itens.isEmpty()) {
-            capacidadeFilaSync.aplicarRegraDeficitKit(os.id);
             return;
         }
         for (KitFcuDeficitItemDto it : itens) {
@@ -73,6 +68,5 @@ public class OsKitFcuDeficitWriter {
                 try { em.clear(); } catch (Exception ignored) {}
             }
         }
-        capacidadeFilaSync.aplicarRegraDeficitKit(os.id);
     }
 }

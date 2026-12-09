@@ -1395,6 +1395,7 @@ public class UpdateInstallerService {
      * Verifica e aplica atualização pendente na inicialização da aplicação
      */
     void onStart(@Observes StartupEvent ev) {
+        if (com.aerosuite.config.InactiveRelease.managed()) return;
         try {
             LOGGER.info("=== VERIFICANDO ATUALIZAÇÕES PENDENTES ===");
             boolean aplicada = verificarEAplicarAtualizacaoPendente();

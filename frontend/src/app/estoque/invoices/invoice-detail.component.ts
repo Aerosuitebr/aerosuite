@@ -8,7 +8,7 @@ import {
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
-import { catchError, forkJoin, of, Subject, switchMap, takeUntil } from 'rxjs';
+import { BehaviorSubject, catchError, combineLatest, forkJoin, of, Subject, switchMap, takeUntil } from 'rxjs';
 import { ButtonModule } from 'primeng/button';
 import { TagModule } from 'primeng/tag';
 import { TabViewModule } from 'primeng/tabview';
@@ -37,6 +37,7 @@ import { IsoLocalDatePipe } from '../../core/locale/iso-local-date.pipe';
 import { DialogNoteFieldComponent } from '../../shared/dialog-note-field/dialog-note-field.component';
 import { PageHeroComponent } from '../../shared/page-hero/page-hero.component';
 import { DEFAULT_LIST_PAGE_SIZE } from '../../core/list-pagination.constants';
+import { InvoiceReceiptComponent } from './invoice-receipt.component';
 
 @Component({
   selector: 'app-invoice-detail',
@@ -60,7 +61,8 @@ import { DEFAULT_LIST_PAGE_SIZE } from '../../core/list-pagination.constants';
     LocaleMoneyPipe,
     IsoLocalDatePipe,
     PageHeroComponent,
-    DialogNoteFieldComponent
+    DialogNoteFieldComponent,
+    InvoiceReceiptComponent
   ],
   providers: [MessageService],
   templateUrl: './invoice-detail.component.html',
@@ -74,6 +76,7 @@ export class InvoiceDetailComponent implements OnInit, OnDestroy {
   private messageService = inject(MessageService);
   private i18n = inject(TranslationService);
   private destroy$ = new Subject<void>();
+  readonly reloadInvoice = new BehaviorSubject<void>(undefined);
 
   readonly detailMoneyOpts = { showFootnote: false };
   readonly listPageSize = DEFAULT_LIST_PAGE_SIZE;
@@ -88,6 +91,7 @@ export class InvoiceDetailComponent implements OnInit, OnDestroy {
   activeTab = 0;
 
   showMotivoDialog = false;
+  showReceipt = false;
   showBloqueioDialog = false;
   showCancelarDialog = false;
   showRestaurarDialog = false;
@@ -96,10 +100,10 @@ export class InvoiceDetailComponent implements OnInit, OnDestroy {
   acaoProcessando = false;
 
   ngOnInit(): void {
-    this.route.paramMap
+    combineLatest([this.route.paramMap, this.reloadInvoice])
       .pipe(
         takeUntil(this.destroy$),
-        switchMap(params => {
+        switchMap(([params]) => {
           const id = Number(params.get('id'));
           if (!id || Number.isNaN(id)) {
             this.loadError = this.i18n.translate('estoque.invoices.detail.errorInvalidId');

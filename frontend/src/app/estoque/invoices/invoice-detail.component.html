@@ -1,4 +1,6 @@
 <p-toast></p-toast>
+<app-invoice-receipt *ngIf="showReceipt && invoice as receiptInvoice" [invoice]="receiptInvoice"
+                     (closed)="showReceipt = false" (received)="reloadInvoice.next()" />
 
 <p-dialog styleClass="as-hero-dialog" [(visible)]="showMotivoDialog" [header]="'estoque.invoices.dialog.inativar.title' | translate" [modal]="true"
           [style]="{ width: '520px' }" [closable]="!acaoProcessando">
@@ -111,6 +113,8 @@
         <button pButton [label]="'estoque.invoices.detail.btnNewEntry' | translate" icon="pi pi-sign-in" class="p-button-primary hero-cta"
                 *ngIf="podeNovaEntrada"
                 (click)="novaEntrada()" [pTooltip]="'estoque.invoices.detail.btnNewEntryTip' | translate"></button>
+        <button pButton type="button" [label]="'estoque.receipt.title' | translate" icon="pi pi-file-import"
+                class="p-button-outlined" *ngIf="podeNovaEntrada" (click)="showReceipt = true"></button>
         <button pButton [label]="'estoque.invoices.detail.btnStockItems' | translate" icon="pi pi-list" class="p-button-outlined"
                 (click)="verItensEstoque()"></button>
         <button pButton [label]="'common.list.tooltip.edit' | translate" icon="pi pi-pencil" class="p-button-outlined p-button-secondary"

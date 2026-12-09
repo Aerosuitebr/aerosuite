@@ -198,7 +198,7 @@ export interface FluxoDashboard {
   kpis: FluxoKpis;
   etapas: FluxoEtapaMetrica[];
   abertos: FluxoAberto[];
-  throughput: { dia: string; entradas: number; saidas: number; concluidas: number }[];
+  throughput: { dia: string; entradas: number; saidas: number; concluidas: number; iniciadas?: number }[];
   porUsuario: { usuarioId?: number | null; nome: string; entradas: number; saidas: number; mediaEtapaSeg?: number | null }[];
   ultimosEventos: FluxoEvento[];
 }

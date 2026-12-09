@@ -8,6 +8,8 @@ import com.aerosuite.domain.OsSolicitacaoTrocaItem;
 import com.aerosuite.domain.Product;
 import com.aerosuite.dto.ConsultaDisponibilidadeLinhaDto;
 import com.aerosuite.dto.DisponibilidadePnResultDto;
+import com.aerosuite.dto.KitFcuDebitoItemDto;
+import com.aerosuite.dto.KitFcuDebitoResultadoDto;
 import com.aerosuite.dto.KitFcuDeficitItemDto;
 import com.aerosuite.dto.KitFcuDeficitPreviewDto;
 import com.aerosuite.dto.OSSolicitacaoTrocaItemDto;
@@ -59,6 +61,9 @@ public class OsEstoqueSaidaAutomacaoService {
     OsKitFcuDeficitWriter deficitWriter;
 
     @Inject
+    jakarta.enterprise.event.Event<CapacidadeFilaSyncService.DeficitAtualizado> deficitAtualizado;
+
+    @Inject
     TenantDataAccess tenantDataAccess;
 
     /**
@@ -79,59 +84,146 @@ public class OsEstoqueSaidaAutomacaoService {
     }
 
     public void registrarKitFcuAposSalvarOs(OS os, Long usuarioId, String usuarioNome) {
-        if (os == null || os.id == null || os.idFcu == null || os.idFcu <= 0) {
-            return;
+        debitarKitFcuComResultado(os, usuarioId, usuarioNome);
+    }
+
+    /**
+     * Baixa o kit FCU da OS no estoque (modo tolerante) e devolve o detalhamento por P/N
+     * para exibição premium no frontend.
+     */
+    public KitFcuDebitoResultadoDto debitarKitFcuComResultado(OS os, Long usuarioId, String usuarioNome) {
+        KitFcuDebitoResultadoDto out = new KitFcuDebitoResultadoDto();
+        if (os == null || os.id == null) {
+            out.sucesso = false;
+            out.mensagem = "OS inválida para débito de estoque.";
+            return out;
         }
-        List<AssociacaoFcu> assocs = AssociacaoFcu.list(
-                "idFcu = ?1 and isActive = true", os.idFcu.longValue());
-        if (assocs.isEmpty()) {
-            return;
+        OS.getEntityManager().lock(os, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        out.osId = os.id;
+        out.fcuId = os.idFcu;
+        if (os.idFcu == null || os.idFcu <= 0) {
+            out.sucesso = false;
+            out.mensagem = "A OS não possui Produto Aeronáutico (FCU) para debitar o kit.";
+            return out;
         }
+
+        List<AssociacaoFcu> assocs = AssociacaoFcu.list("idFcu = ?1 and isActive = true", os.idFcu.longValue());
+        if (assocs == null || assocs.isEmpty()) {
+            // Não fingir sucesso: sem kit não há baixa nem movimentação — evita falso “débito ok”.
+            out.sucesso = false;
+            out.mensagem = "Este Produto Aeronáutico (FCU) não possui produtos associados no kit. "
+                    + "Cadastre as associações do FCU antes de debitar o estoque.";
+            return out;
+        }
+
         Long uid = usuarioId != null ? usuarioId : 0L;
         String unome = usuarioNome != null ? usuarioNome : "Sistema";
-
-        // Agrega quantidade necessária por P/N do kit (soma associações repetidas no mesmo FCU)
         Map<String, AggKitItem> kitPorPn = montarKitPorPn(assocs, true);
 
-        // 1) Pré-calcula déficits ANTES de consumir, usando o disponível atual.
-        List<KitFcuDeficitItemDto> deficits = new ArrayList<>();
-        for (AggKitItem agg : kitPorPn.values()) {
-            BigDecimal disponivel = estoqueService.somarDisponivelPorPn(agg.pn);
-            if (disponivel == null) {
-                disponivel = BigDecimal.ZERO;
-            }
-            BigDecimal necessaria = BigDecimal.valueOf(agg.quantidade);
-            if (disponivel.compareTo(necessaria) < 0) {
-                BigDecimal deficit = necessaria.subtract(disponivel);
-                deficits.add(new KitFcuDeficitItemDto(
-                        agg.idProduto, agg.pn, agg.nome, agg.quantidade,
-                        disponivel.doubleValue(), deficit.doubleValue()));
-            }
-        }
-
-        // 2) Consome em modo tolerante (não bloqueia o save da OS).
         for (AggKitItem agg : kitPorPn.values()) {
             String chaveLinha = ORIGEM_KIT_FCU + "|" + os.id + "|P" + agg.idProduto;
-            estoqueService.consumirPorPartNumberFifo(
-                    os.id,
-                    agg.pn,
-                    BigDecimal.valueOf(agg.quantidade),
-                    uid,
-                    unome,
-                    "Kit FCU na OS " + os.id + " (FCU " + os.idFcu + ")",
-                    ORIGEM_KIT_FCU,
-                    agg.idProduto,
-                    chaveLinha,
-                    false);
+            KitFcuDebitoItemDto linha = new KitFcuDebitoItemDto();
+            linha.produtoCatalogoId = agg.idProduto;
+            linha.productPn = agg.pn;
+            linha.productName = agg.nome;
+            linha.quantidadeSolicitada = agg.quantidade;
+
+            BigDecimal solicitada = BigDecimal.valueOf(agg.quantidade);
+            BigDecimal jaDebitado = estoqueService.quantidadeDebitadaPorChaveLinha(chaveLinha);
+            if (jaDebitado.compareTo(solicitada) >= 0) {
+                linha.quantidadeDebitada = solicitada.doubleValue();
+                linha.quantidadePendente = 0;
+                linha.status = "JA_DEBITADO_ANTERIORMENTE";
+                linha.statusLabel = "Já debitado anteriormente";
+                out.quantidadeItensJaDebitados++;
+            } else {
+                BigDecimal pendente = estoqueService.consumirPorPartNumberFifo(
+                        os.id,
+                        agg.pn,
+                        solicitada,
+                        uid,
+                        unome,
+                        "Kit FCU na OS " + os.id + " (FCU " + os.idFcu + ")",
+                        ORIGEM_KIT_FCU,
+                        agg.idProduto,
+                        chaveLinha,
+                        false);
+                BigDecimal totalDebitado = estoqueService.quantidadeDebitadaPorChaveLinha(chaveLinha);
+                double debitado = totalDebitado != null ? totalDebitado.doubleValue() : 0d;
+                double pend = Math.max(0d, agg.quantidade - debitado);
+                // Preferir o maior “faltante” entre saldo pela chave e o retorno do FIFO desta tentativa
+                if (pendente != null && pendente.doubleValue() > pend) {
+                    pend = pendente.doubleValue();
+                    debitado = Math.max(0d, agg.quantidade - pend);
+                }
+                linha.quantidadeDebitada = debitado;
+                linha.quantidadePendente = pend;
+                if (pend <= 0) {
+                    linha.status = "DEBITADO_TOTAL";
+                    linha.statusLabel = "Debitado integralmente";
+                    out.quantidadeItensDebitadosTotal++;
+                } else if (debitado > 0) {
+                    linha.status = "DEBITADO_PARCIAL";
+                    linha.statusLabel = "Debitado parcialmente";
+                    out.quantidadeItensParciais++;
+                } else {
+                    linha.status = "SEM_ESTOQUE";
+                    linha.statusLabel = "Sem estoque disponível";
+                    out.quantidadeItensSemEstoque++;
+                }
+            }
+            out.itens.add(linha);
         }
 
-        // 3) Persiste déficits em transação separada (REQUIRES_NEW). Falhas aqui NÃO derrubam o save da OS.
+        // Query nativa de disponibilidade não vê alterações não flushadas na mesma TX.
+        try {
+            OS.getEntityManager().flush();
+        } catch (Exception e) {
+            System.err.println("OsEstoqueSaidaAutomacaoService - flush pós-débito (OS " + os.id
+                    + "): " + e.getMessage());
+        }
+
+        // Déficit refletindo o estoque APÓS o débito (antes gravava o snapshot pré-baixa).
+        List<KitFcuDeficitItemDto> deficits = calcularDeficit(kitPorPn, os.id);
         try {
             deficitWriter.substituirDeficitsDaOs(os, deficits);
+            deficitAtualizado.fire(new CapacidadeFilaSyncService.DeficitAtualizado(os.id));
         } catch (Exception e) {
             LOG.warnf(e, "OsEstoqueSaidaAutomacaoService - persistência de deficit falhou (OS %s): %s",
                     os.id, e.getMessage());
         }
+
+        out.quantidadeItens = out.itens.size();
+        boolean parcialOuFalta = out.quantidadeItensParciais > 0 || out.quantidadeItensSemEstoque > 0;
+        out.sucesso = true;
+        if (out.quantidadeItens == 0) {
+            out.mensagem = "Nenhum item para debitar.";
+        } else if (out.quantidadeItensJaDebitados == out.quantidadeItens) {
+            out.mensagem = "O kit desta OS já havia sido debitado anteriormente.";
+        } else if (!parcialOuFalta) {
+            out.mensagem = "Débito do kit FCU concluído com sucesso para todos os produtos.";
+        } else if (out.quantidadeItensDebitadosTotal > 0 || out.quantidadeItensParciais > 0) {
+            out.mensagem = "Débito parcial: alguns produtos foram baixados; outros ficaram em déficit.";
+        } else {
+            out.mensagem = "Nenhum produto pôde ser debitado por falta de estoque. Déficits registrados na OS.";
+        }
+        return out;
+    }
+
+    public KitFcuDebitoResultadoDto debitarKitFcuDaOs(Long osId, Long usuarioId, String usuarioNome) {
+        KitFcuDebitoResultadoDto out = new KitFcuDebitoResultadoDto();
+        if (osId == null) {
+            out.sucesso = false;
+            out.mensagem = "ID da OS não informado.";
+            return out;
+        }
+        OS os = OS.findById(osId);
+        if (os == null) {
+            out.sucesso = false;
+            out.mensagem = "OS não encontrada.";
+            return out;
+        }
+        return debitarKitFcuComResultado(os, usuarioId, usuarioNome);
     }
 
     /**
@@ -214,10 +306,12 @@ public class OsEstoqueSaidaAutomacaoService {
         }
         List<KitFcuDeficitItemDto> deficits = List.of();
         if (os.idFcu != null && os.idFcu > 0) {
-            deficits = calcularDeficitParaFcu(os.idFcu.longValue());
+            deficits = calcularDeficit(montarKitPorPn(AssociacaoFcu.list(
+                    "idFcu = ?1 and isActive = true", os.idFcu.longValue()), true), os.id);
         }
         try {
             deficitWriter.substituirDeficitsDaOs(os, deficits);
+            deficitAtualizado.fire(new CapacidadeFilaSyncService.DeficitAtualizado(os.id));
         } catch (Exception e) {
             LOG.warnf(e, "OsEstoqueSaidaAutomacaoService - sync deficit falhou (OS %s): %s",
                     os.id, e.getMessage());
@@ -300,7 +394,10 @@ public class OsEstoqueSaidaAutomacaoService {
         if (assocs == null || assocs.isEmpty()) {
             return List.of();
         }
-        Map<String, AggKitItem> kitPorPn = montarKitPorPn(assocs, false);
+        return calcularDeficit(montarKitPorPn(assocs, false), null);
+    }
+
+    private List<KitFcuDeficitItemDto> calcularDeficit(Map<String, AggKitItem> kitPorPn, Long osId) {
         if (kitPorPn.isEmpty()) {
             return List.of();
         }
@@ -325,12 +422,14 @@ public class OsEstoqueSaidaAutomacaoService {
         for (Map.Entry<String, AggKitItem> e : kitPorPn.entrySet()) {
             AggKitItem agg = e.getValue();
             DisponibilidadePnResultDto r = resPorChave.get(e.getKey());
-            double sol = agg.quantidade;
+            double baixado = osId == null ? 0 : estoqueService.quantidadeDebitadaPorChaveLinha(
+                    ORIGEM_KIT_FCU + "|" + osId + "|P" + agg.idProduto).doubleValue();
+            double sol = Math.max(0, agg.quantidade - baixado);
             double disp = r != null ? r.quantidadeDisponivel : 0.0;
             double def = Math.max(0.0, sol - disp);
             if (def > 0.0) {
                 deficits.add(new KitFcuDeficitItemDto(
-                        agg.idProduto, agg.pn, agg.nome, agg.quantidade, disp, def));
+                        agg.idProduto, agg.pn, agg.nome, (int) Math.ceil(sol), disp, def));
             }
         }
         enriquecerDeficits(deficits);

@@ -1,0 +1,33 @@
+:host { display: block; min-width: 0; }
+* { box-sizing: border-box; }
+.command-grid { color: #edf5ff; background: linear-gradient(135deg, #18283c, #111b2b 65%); border: 1px solid #ffffff24; border-radius: 16px; box-shadow: 0 14px 36px #0003; }
+header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; padding: 1.2rem; }
+h2, h3, p { margin: 0; }
+h2 { font-size: clamp(1.1rem, 2vw, 1.45rem); }
+.grid-filtros { display: flex; align-items: end; flex-wrap: wrap; gap: .65rem; padding: 0 1.2rem 1.2rem; }
+label { display: grid; gap: .35rem; flex: 1 1 8rem; min-width: 0; color: #cddbec; font-size: .8rem; font-weight: 650; }
+.busca { flex: 2 1 15rem; }
+input, select, button { font: inherit; }
+input, select, .grid-button { min-height: 42px; border: 1px solid #7387a2; border-radius: 8px; background: #101c2c; color: #edf5ff; padding: .45rem .65rem; }
+input, select { width: 100%; color-scheme: dark; }
+input::placeholder { color: #c4d2e4; opacity: 1; }
+button { cursor: pointer; }
+button:disabled { opacity: .62; cursor: not-allowed; }
+button:focus-visible, input:focus-visible, select:focus-visible, .grid-scroll:focus-visible { outline: 2px solid #8ee9ff; outline-offset: -2px; }
+.grid-button:hover:not(:disabled) { background: #263d57; }
+.grid-scroll { overflow: auto; }
+table { width: 100%; min-width: 42rem; border-collapse: collapse; font-size: .875rem; text-align: left; }
+th, td { padding: .7rem .85rem; border-top: 1px solid #ffffff20; }
+th { background: #0d1727; color: #cddbec; }
+th button { min-height: 28px; padding: 0; border: 0; background: none; color: inherit; font-weight: inherit; text-align: left; }
+th i { margin-left: .25rem; }
+tbody tr:hover, tbody tr:focus-within { background: #ffffff0b; }
+td small { display: block; margin-top: .3rem; color: #c4d2e4; overflow-wrap: anywhere; }
+.grid-status { display: inline-block; padding: .25rem .5rem; border-radius: 8px; background: #20394d; color: #d8f5ff; font-size: .79rem; }
+.grid-status.alerta { background: #51351f; color: #ffe3ad; }
+.grid-paginacao, .grid-paginacao > div { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .65rem; }
+.grid-paginacao { padding: .65rem 1.2rem; border-top: 1px solid #ffffff20; color: #cddbec; font-size: .83rem; }
+.grid-paginacao button { min-width: 42px; }
+.grid-vazio, .grid-mensagem { padding: 2rem 1rem; border-top: 1px solid #ffffff20; text-align: center; }
+.grid-vazio { display: grid; justify-items: center; gap: .85rem; }
+.grid-ilustracao { display: grid; place-items: center; width: 62px; height: 62px; border: 1px dashed #81cce0; border-radius: 18px; background: #20394d; color: #a9eeff; font-size: 1.5rem; }

@@ -20,9 +20,14 @@ export interface OSSolicitacaoTrocaItem {
 
 export interface OSPendenteTrocaPagamento {
   id: number;
-  idOs: number;
+  idOs: number | null;
   clienteNome?: string;
+  numOsOriginal?: string | null;
   itensPendentesPagamento: number;
+  itensConfirmados: number;
+  itensPendentesSemValor: number;
+  valorPendente: number | null;
+  diasPendencia?: number | null;
 }
 
 /** Linha da consulta de OS com trocas eventuais (backend: OsConsultaTrocasEventuaisLinhaDto) */
@@ -53,6 +58,9 @@ export interface OSFile {
 }
 
 export interface OS {
+  checklistInspecao?: import('./tipos-servico.service').ItemChecklistInspecao[] | null;
+  panesPiloto?: string | null;
+  panesMecanico?: string | null;
   naoConformidadesTotal?: number;
   id?: number;
   idOs: number;
@@ -123,6 +131,8 @@ export interface OS {
    * Default na abertura: true ("Não atualizar Estoque").
    */
   naoAtualizarEstoque?: boolean;
+  /** Resultado do débito do kit (quando executado no save). */
+  kitDebitoResultado?: KitFcuDebitoResultado;
   mecanicoResponsavelId?: number | null;
   mecanicoResponsavelNome?: string | null;
   mecanicoAtribuidoPorId?: number | null;
@@ -185,6 +195,32 @@ export interface KitFcuDeficitPreview {
   temDeficit: boolean;
   quantidadeItensFaltantes: number;
   itens: KitFcuDeficitItem[];
+}
+
+/** Linha do resultado da baixa automática do kit FCU. */
+export interface KitFcuDebitoItem {
+  produtoCatalogoId?: number;
+  productPn?: string;
+  productName?: string;
+  quantidadeSolicitada: number;
+  quantidadeDebitada: number;
+  quantidadePendente: number;
+  status?: 'DEBITADO_TOTAL' | 'DEBITADO_PARCIAL' | 'SEM_ESTOQUE' | 'JA_DEBITADO_ANTERIORMENTE' | string;
+  statusLabel?: string;
+}
+
+/** Resultado da baixa automática do kit FCU. */
+export interface KitFcuDebitoResultado {
+  osId?: number;
+  fcuId?: number;
+  sucesso: boolean;
+  mensagem?: string;
+  quantidadeItens: number;
+  quantidadeItensDebitadosTotal: number;
+  quantidadeItensParciais: number;
+  quantidadeItensSemEstoque: number;
+  quantidadeItensJaDebitados: number;
+  itens: KitFcuDebitoItem[];
 }
 
 export interface Page<T> { 
@@ -261,8 +297,9 @@ export class OSService {
   }
 
   /** Suprimento / Admin / Diretor — OS com itens de trocas sem pagamento confirmado */
-  listPendentesPagamentoTrocas() {
-    return this.http.get<OSPendenteTrocaPagamento[]>(`${this.base}/pendentes-pagamento-trocas`);
+  listPendentesPagamentoTrocas(incluirConfirmados = false) {
+    const params = incluirConfirmados ? new HttpParams().set('incluirConfirmados', true) : undefined;
+    return this.http.get<OSPendenteTrocaPagamento[]>(`${this.base}/pendentes-pagamento-trocas`, { params });
   }
 
   /** OS ativas com itens de troca e/ou comentário de solicitação (paginado) */
@@ -291,6 +328,11 @@ export class OSService {
     return this.http.get<KitFcuDeficitItem[]>(`${this.base}/${osId}/kit-fcu-deficit`);
   }
 
+  /** Debita o kit FCU da OS (Suprimento / Admin / Diretor). */
+  debitarKitEstoque(osId: number) {
+    return this.http.post<KitFcuDebitoResultado>(`${this.base}/${osId}/debitar-kit-estoque`, {});
+  }
+
   listarMecanicos() {
     return this.http.get<MecanicoOption[]>(`${this.base}/mecanicos`);
   }
@@ -311,6 +353,14 @@ export class OSService {
     return this.http.post<OS>(`${this.base}/${osId}/execucao/retomar`, { observacao });
   }
 
+  marcarChecklistInspecao(osId: number, itemId: string, concluido: boolean) {
+    return this.http.put<OS>(`${this.base}/${osId}/checklist-inspecao`, { itemId, concluido });
+  }
+
+  salvarPanes(osId: number, piloto: string, mecanico: string, pilotoAnterior: string | null, mecanicoAnterior: string | null) {
+    return this.http.put<OS>(`${this.base}/${osId}/panes`, { piloto, mecanico, pilotoAnterior, mecanicoAnterior });
+  }
+
   finalizarExecucao(osId: number, observacao?: string) {
     return this.http.post<OS>(`${this.base}/${osId}/execucao/finalizar`, { observacao });
   }
@@ -323,6 +373,12 @@ export class OSService {
 
   listarAtribuidasMecanicoPeriodo(mecanicoId: number, periodo: 'DIA' | 'SEMANA' | 'MES' = 'DIA') {
     return this.listarOsCargaMecanico(mecanicoId, periodo, 'ATRIBUIDAS');
+  }
+
+  listarOsCargaEquipe(periodo: 'DIA' | 'SEMANA' | 'MES', tipo: 'EM_ANDAMENTO' | 'CONCLUIDAS') {
+    return this.http.get<OS[]>(`${this.base}/carga-mecanicos/os`, {
+      params: new HttpParams().set('periodo', periodo).set('tipo', tipo)
+    });
   }
 
   listarOsCargaMecanico(

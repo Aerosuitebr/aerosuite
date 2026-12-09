@@ -12,6 +12,14 @@ public class OsExecucaoResource {
     @Inject OsExecucaoService service;
     public record Encaminhar(Integer mecanicoId, String motivo) {}
     public record Execucao(String observacao) {}
+    @PUT @Path("/{id}/checklist-inspecao")
+    public OSDto marcarChecklist(@PathParam("id") Long id, OsExecucaoService.MarcacaoChecklist body) {
+        return service.marcarChecklist(id, body);
+    }
+    @PUT @Path("/{id}/panes")
+    public OSDto salvarPanes(@PathParam("id") Long id, OsExecucaoService.Panes body) {
+        return service.salvarPanes(id, body);
+    }
     @GET @Path("/mecanicos") public Object mecanicos() { return service.mecanicos(); }
     @POST @Path("/{id}/encaminhar") public OSDto encaminhar(@PathParam("id") Long id, Encaminhar body) {
         if (body == null) throw new BadRequestException(); return service.encaminhar(id, body.mecanicoId(), body.motivo());
@@ -20,6 +28,11 @@ public class OsExecucaoResource {
         return service.executar(id, acao, body == null ? null : body.observacao());
     }
     @GET @Path("/carga-mecanicos") public Object carga(@QueryParam("periodo") @DefaultValue("DIA") String periodo) { return service.dashboard(periodo); }
+    @GET @Path("/carga-mecanicos/os")
+    public List<OSDto> cargaEquipe(@QueryParam("periodo") @DefaultValue("DIA") String periodo,
+            @QueryParam("tipo") String tipo) {
+        return service.listarCargaEquipe(periodo, tipo);
+    }
     @GET @Path("/carga-mecanicos/{id}/os") public Object ordens(@PathParam("id") Integer id,
             @QueryParam("periodo") @DefaultValue("DIA") String periodo, @QueryParam("tipo") @DefaultValue("ATRIBUIDAS") String tipo) {
         return service.listarCarga(id, periodo, tipo);

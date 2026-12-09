@@ -15,6 +15,12 @@ public class Ferramenta extends PanacheEntityBase {
     public String modelo;
     public String serie;
     public String posicao;
+    /** Seção do acervo (obrigatória no app) — agrupa ferramentas para busca e dashboard. */
+    @Column(name = "secao_id")
+    public Long secaoId;
+    /** Preenchido na listagem; não é coluna persistida. */
+    @Transient
+    public String secaoNome;
     public String condicao = "REGULAR";
     /** Restrição física independente do andamento da calibração. */
     public String bloqueioOperacional;

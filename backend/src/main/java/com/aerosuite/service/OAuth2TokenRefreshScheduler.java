@@ -83,6 +83,7 @@ public class OAuth2TokenRefreshScheduler {
      */
     private void startTokenRefreshMonitor() {
         Runnable refreshTask = () -> {
+            if (com.aerosuite.config.InactiveRelease.inactive()) return;
             try {
                 
                 // Verificar se OAuth2 ainda está habilitado

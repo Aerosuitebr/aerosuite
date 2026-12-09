@@ -190,6 +190,11 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
                   <div class="service-type-name">
                     <div class="service-type-info">
                       <span class="name-text">{{ row.nome || '-' }}</span>
+                      <small *ngIf="row.fabricanteNome">{{ row.fabricanteNome }}</small>
+                      <small *ngIf="row.checklistObrigatorio?.length; else semChecklist">
+                        {{ row.checklistObrigatorio.length }} {{ row.checklistObrigatorio.length === 1 ? 'item obrigatório' : 'itens obrigatórios' }}
+                      </small>
+                      <ng-template #semChecklist><small>Sem checklist</small></ng-template>
                     </div>
                   </div>
                 </td>
@@ -211,6 +216,7 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
                         type="button" 
                         icon="pi pi-trash" 
                         class="p-button-text delete-btn"
+                        [attr.aria-label]="'Inativar ' + row.nome"
                         (click)="confirmDelete(row)"
                         [pTooltip]="'common.list.tooltip.delete' | translate"
                         tooltipPosition="top">
@@ -229,11 +235,7 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
     </div>
 
     <!-- Confirmation Dialog -->
-    <p-confirmDialog 
-      [header]="'confirm.header.delete' | translate" 
-      icon="pi pi-exclamation-triangle"
-      acceptLabel="Sim, excluir"
-      rejectLabel="Cancelar">
+    <p-confirmDialog key="inativar-tipo-servico">
     </p-confirmDialog>
 
     <!-- Toast Messages -->
@@ -361,11 +363,12 @@ export class TipoServicoListComponent {
 
   confirmDelete(row: any) {
     this.confirmationService.confirm({
+      key: 'inativar-tipo-servico',
       message: this.i18n.translate('confirm.tipoServico.message', { name: String(row?.nome ?? '') }),
-      header: 'confirm.header.inactivate',
+      header: this.i18n.translate('confirm.header.inactivate'),
       icon: 'pi pi-exclamation-triangle',
-      acceptLabel: 'common.confirm.yesInactivate',
-      rejectLabel: 'common.confirm.cancel',
+      acceptLabel: this.i18n.translate('common.confirm.yesInactivate'),
+      rejectLabel: this.i18n.translate('common.confirm.cancel'),
       accept: () => {
         this.remove(row);
       }
@@ -377,13 +380,20 @@ export class TipoServicoListComponent {
     
     this.loading = true;
     this.api.delete(row.id).subscribe({
-      next: () => {
+      next: tipo => {
+        if (tipo?.isActive !== false) {
+          this.loading = false;
+          toastKey(this.messageService, this.i18n, 'error', 'common.toast.error', 'tiposServico.list.toast.inactivateError');
+          return;
+        }
+        this.rows = this.rows.filter(item => item.id !== row.id);
         this.reload();
         toastKey(this.messageService, this.i18n, 'success', 'common.toast.success', 'tiposServico.list.toast.inactivateSuccess');
       },
-      error: () => {
+      error: erro => {
         this.loading = false;
-        toastKey(this.messageService, this.i18n, 'error', 'common.toast.error', 'tiposServico.list.toast.inactivateError');
+        this.i18n.addToastLiteralDetail(this.messageService, 'error', 'common.toast.error',
+          extractApiErrorMessage(erro, this.i18n, 'tiposServico.list.toast.inactivateError'));
       }
     });
   }

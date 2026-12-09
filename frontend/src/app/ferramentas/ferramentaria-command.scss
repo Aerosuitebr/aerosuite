@@ -1,0 +1,134 @@
+.tool-hub.fx-shell.central-shell {
+  --command-panel: #121e30;
+  --command-edge: #ffffff26;
+  --command-text: #edf5ff;
+  --command-muted: #cddbec;
+  --command-accent: #a9eeff;
+  color: var(--command-text);
+  background: radial-gradient(ellipse at 90% 0%, #172d46 0, transparent 50%), #0b0f19;
+}
+
+.central-shell {
+  .page-header.fx-hero {
+    min-height: 0;
+    margin: 0 0 .75rem;
+    padding: 16px 24px;
+    background: #0b1424c9;
+    border-bottom: 1px solid var(--command-edge);
+    gap: .8rem 1rem;
+  }
+  .page-header.fx-hero h1 { font-size: clamp(1.5rem, 3vw, 2rem); margin: .15rem 0 0; }
+  .page-header.fx-hero .fx-eyebrow { color: var(--command-muted); }
+  .hero-title { flex: 1 1 18rem; gap: .75rem; }
+  .hero-icon { width: 42px; height: 42px; font-size: 18px; border-radius: 12px; color: var(--command-accent); }
+  .header-actions .icon-button { min-width: 40px; min-height: 40px; }
+  .command-sync { display: inline-flex; align-items: center; gap: .45rem; color: var(--command-muted); font-size: .8rem; }
+  .command-sync .pi-circle-fill { font-size: .5rem; }
+  .command-sync.sync-ok i { color: #9df6c7; }
+  .hub-nav {
+    margin-bottom: .85rem;
+    background: #111d2cc9;
+    border: 1px solid var(--command-edge);
+    gap: .25rem;
+  }
+  .hub-nav a, .hub-nav .pending-nav:not(.active) { color: var(--command-muted); }
+  .hub-nav a:hover { background: #ffffff13; }
+  .hub-nav a.active { color: #e3f8ff; background: #234561; }
+  .hub-nav a:focus-visible { outline-offset: -2px; }
+  .command-indicators { display: flex; flex-wrap: wrap; gap: .55rem; margin-bottom: .9rem; }
+  .command-indicators button {
+    display: inline-flex;
+    align-items: center;
+    gap: .55rem;
+    min-height: 42px;
+    padding: .45rem .75rem;
+    color: var(--command-text);
+    background: #17273be0;
+    border: 1px solid #58738c;
+    border-radius: 10px;
+    font-size: .83rem;
+  }
+  .command-indicators button:hover:not(:disabled) { background: #24445f; }
+  .command-indicators button[aria-pressed='true'] { background: #24445f; border-color: #a9eeff; box-shadow: inset 0 -2px #a9eeff; }
+  .command-indicators strong { font-variant-numeric: tabular-nums; font-size: 1rem; }
+  .command-trend { color: var(--command-accent); flex-shrink: 0; }
+  .command-indicators i { color: var(--command-accent); }
+  .command-indicators .command-alert i:last-child { color: #ffdf9f; }
+  .operations-center { display: grid; gap: .8rem; }
+  .central-modos { display: flex; flex-wrap: wrap; gap: .35rem; }
+  .central-modos button {
+    min-height: 40px;
+    padding: .35rem .7rem;
+    border: 1px solid #58738c;
+    border-radius: 8px;
+    color: var(--command-muted);
+    background: #111d2c;
+    font: inherit;
+    font-size: .82rem;
+  }
+  .central-modos button[aria-pressed='true'] { background: #24445f; border-color: #a9eeff; color: #edf5ff; }
+  .command-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: .85rem; align-items: start; }
+  .command-layout > [hidden] { display: none; }
+  .central-apoio { min-width: 0; }
+  .central-pn {
+    --surface-card: #121e30;
+    --surface-border: #58738c;
+    --surface-50: #16263a;
+    --surface-100: #20394d;
+    --text-color: #edf5ff;
+    --primary-700: #a9eeff;
+  }
+  .operations-center :is(button, input, select):focus-visible { outline-color: #8ee9ff; }
+  .operations-center .primary-button { background: #a9eeff; color: #0b2131; border-color: #a9eeff; }
+  .operations-center .primary-button:hover:not(:disabled) { background: #d1f8ff; }
+  .operations-center .text-button { min-height: 44px; color: #a9eeff; font-weight: 650; text-align: left; }
+  .operations-center .text-button:disabled { background: transparent; color: #cddbec; opacity: .72; }
+  .operations-center .soft-button, .command-terminal .soft-button { color: #edf5ff; background: #192c43; border-color: #7895b3; }
+  .command-row-actions { display: flex; flex-wrap: wrap; column-gap: .8rem; }
+  .hub-footer { justify-content: flex-end; color: var(--command-muted); }
+}
+
+.tool-hub.fx-shell.central-shell > .command-terminal {
+  width: min(420px, calc(100% - 32px));
+  margin: auto;
+  padding: 20px;
+  background: var(--command-panel);
+  color: var(--command-text);
+  border: 1px solid #6d87a0;
+  border-radius: 16px;
+  box-shadow: 0 18px 46px #0008;
+}
+.command-terminal::backdrop { background: #070c17b8; backdrop-filter: blur(4px); }
+.command-terminal header { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .7rem; }
+.command-terminal h2 { font-size: 1.25rem; }
+.command-terminal .icon-button { color: #edf5ff; }
+.command-terminal .icon-button:hover { background: #28415d; }
+.command-terminal p, .command-terminal small { color: #cddbec; }
+.command-terminal small { display: block; }
+.command-terminal > button { margin-top: 1rem; }
+.command-pair-code { display: block; margin-block: .5rem; font-size: 1.6rem; letter-spacing: .12em; color: #a9eeff; }
+
+.tool-hub.fx-shell > .command-toast {
+  position: fixed;
+  z-index: 1090;
+  inset: auto 16px 16px auto;
+  width: min(460px, calc(100vw - 32px));
+  margin: 0;
+  flex-wrap: wrap;
+  background: #36251d;
+  color: #fff2d9;
+  border-color: #cba47d;
+  box-shadow: 0 8px 28px #0005;
+}
+.command-toast .soft-button { background: #fff2d9; color: #36251d; }
+.command-toast span { flex: 1 1 155px; }
+
+@media (min-width: 1440px) {
+  .central-shell .command-layout:not(.central-foco) { grid-template-columns: minmax(0, 3fr) minmax(17rem, 1fr); }
+}
+
+@media (max-width: 700px) {
+  .central-shell .page-header.fx-hero { padding: 12px 14px; }
+  .central-shell .header-actions { width: 100%; }
+  .central-shell .command-sync { flex: 1 0 100%; }
+}

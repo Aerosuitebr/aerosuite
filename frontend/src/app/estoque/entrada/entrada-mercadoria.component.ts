@@ -1,4 +1,5 @@
 import { Component, OnInit, inject } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
 import { FormsModule, ReactiveFormsModule, FormBuilder, FormGroup, Validators } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
@@ -17,7 +18,7 @@ import { MessageService, MenuItem } from 'primeng/api';
 import { EstoqueService, Fornecedor, EntradaEstoque, ItemEstoque } from '../../core/estoque.service';
 import { ProductService, Product } from '../../core/product.service';
 import { AutoCompleteModule } from 'primeng/autocomplete';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, map } from 'rxjs';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { getDefaultAppLogoUrlAbsolute } from '../../shared/constants/logo.constant';
 import { buildEtiquetaPadrao100x45Document } from '../shared/etiqueta-padrao-100x45';
@@ -72,7 +73,7 @@ import { InvoiceItemParaDropdown, mapItensInvoiceParaDropdown } from '../shared/
       <div class="steps-bar">
         <p-steps
           styleClass="entrada-steps"
-          [model]="stepsItems"
+          [model]="stepsItems()"
           [activeIndex]="activeStep"
           [readonly]="false"
           (activeIndexChange)="onStepChange($event)"></p-steps>
@@ -619,13 +620,13 @@ export class EntradaMercadoriaComponent implements OnInit {
     };
   }
 
-  get stepsItems(): MenuItem[] {
-    return [
+  readonly stepsItems = toSignal(this.i18n.getCurrentLanguage$().pipe(
+    map((): MenuItem[] => [
       { label: this.i18n.translate('estoque.screens.entrada.step.origem') },
       { label: this.i18n.translate('estoque.screens.entrada.step.produto') },
       { label: this.i18n.translate('estoque.screens.entrada.step.local') }
-    ];
-  }
+    ])
+  ), { initialValue: [] });
 
   get unidadesOptions(): { label: string; value: string }[] {
     const codes = ['UN', 'PC', 'KT', 'M', 'L', 'KG'] as const;

@@ -233,6 +233,39 @@
 .pn-link { border: 0; background: none; color: var(--pn-accent); font: inherit; font-size: .86rem; cursor: pointer; white-space: nowrap; }
 .pn-link:disabled { opacity: .5; cursor: default; }
 .pn-vazio { color: var(--pn-muted); margin: .65rem 0; }
+.pn-vazio--ilustrado {
+  display: grid;
+  justify-items: center;
+  gap: .35rem;
+  margin: .4rem 0 .55rem;
+  padding: .85rem .75rem;
+  border: 1px dashed var(--pn-border, #d7e0ea);
+  border-radius: .75rem;
+  background: #f8fafc;
+  text-align: center;
+}
+.pn-vazio--ilustrado i {
+  font-size: 1.35rem;
+  color: #94a3b8;
+}
+.pn-vazio--ilustrado strong {
+  color: #334155;
+  font-size: .9rem;
+}
+.pn-vazio--ilustrado p {
+  margin: 0;
+  max-width: 16rem;
+  font-size: .78rem;
+  line-height: 1.45;
+  color: #64748b;
+}
+:host(.central-pn) .pn-vazio--ilustrado {
+  min-height: auto;
+  padding: .7rem .6rem;
+}
+:host(.central-pn) .pn-central-header p {
+  display: none;
+}
 .pn-erro { color: var(--red-600, #a32222); }
 .pn-aviso { margin-inline-start: .55rem; color: var(--green-700, #166534); }
 

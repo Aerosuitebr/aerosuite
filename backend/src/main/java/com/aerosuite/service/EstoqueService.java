@@ -23,8 +23,11 @@ import com.aerosuite.util.PanacheMaps;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.persistence.Query;
+import jakarta.persistence.LockModeType;
 import jakarta.transaction.Transactional;
 import jakarta.ws.rs.NotFoundException;
+import jakarta.ws.rs.ForbiddenException;
+import jakarta.ws.rs.BadRequestException;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
@@ -42,6 +45,7 @@ import java.util.stream.Collectors;
 
 @ApplicationScoped
 public class EstoqueService {
+    @Inject UsuarioPerfilService usuarioPerfisDebito;
     @jakarta.inject.Inject OperacaoReservaGuard operacaoReservas;
 
     private static final Logger LOG = Logger.getLogger(EstoqueService.class);
@@ -80,6 +84,9 @@ public class EstoqueService {
 
     @Inject
     InvoiceAuditoriaService invoiceAuditoriaService;
+
+    @Inject
+    jakarta.enterprise.inject.Instance<OsEstoqueSaidaAutomacaoService> osEstoqueSaidaAutomacao;
 
     @Inject
     ConformidadeEnforcementService conformidadeEnforcement;
@@ -1198,8 +1205,27 @@ public class EstoqueService {
      */
     @Transactional
     public ItemEstoqueDto entradaEstoque(EntradaEstoqueDto dto, Long usuarioId, String usuarioNome) {
+        return registrarEntrada(dto, usuarioId, usuarioNome, null);
+    }
+
+    private ItemEstoqueDto registrarEntrada(EntradaEstoqueDto dto, Long usuarioId, String usuarioNome, String chave) {
         if (dto.fornecedorId == null) {
             throw new IllegalStateException(ApiI18nMessages.encode("estoque.error.fornecedor_origem_obrigatorio"));
+        }
+        InvoiceItem linha = null;
+        Invoice invoice = null;
+        if (dto.invoiceItemId != null) {
+            if (dto.invoiceId == null) throw new BadRequestException();
+            invoice = lockInvoiceParaEntrada(dto.invoiceId);
+            linha = InvoiceItem.find("id = ?1 and invoice.id = ?2", dto.invoiceItemId, invoice.id)
+                    .firstResult();
+            if (linha == null || !pnRecebimento(linha.partNumber).equals(pnRecebimento(dto.partNumber))) {
+                throw new BadRequestException(ApiI18nMessages.domain("estoque.error.invoice_receipt_line"));
+            }
+            BigDecimal quantidade = dto.quantidade == null ? BigDecimal.ONE : dto.quantidade;
+            if (!quantidadeRecebimentoValida(quantidade) || quantidade.compareTo(pendenteInvoice(linha)) > 0) {
+                throw new BadRequestException(ApiI18nMessages.domain("estoque.error.invoice_receipt_quantity"));
+            }
         }
         // Criar item de estoque
         ItemEstoque item = new ItemEstoque();
@@ -1240,7 +1266,7 @@ public class EstoqueService {
         
         // Vincular invoice
         if (dto.invoiceId != null) {
-            item.invoice = requireInvoiceUtilizavel(dto.invoiceId);
+            item.invoice = invoice == null ? requireInvoiceUtilizavel(dto.invoiceId) : invoice;
         }
         
         // Vincular ou criar lote (só cria lote se houver fornecedor; lote exige fornecedor_id NOT NULL)
@@ -1275,27 +1301,17 @@ public class EstoqueService {
         // Registrar movimentação de entrada
         MovimentacaoEstoque mov = MovimentacaoEstoque.criarEntrada(
             item, item.quantidade, dto.invoiceId, usuarioId, usuarioNome);
+        mov.chaveIdempotencia = chave;
         assignMovimentacaoTenant(mov, item);
         mov.persist();
         
         // Atualizar quantidade recebida no item da invoice
-        if (dto.invoiceItemId != null) {
-            InvoiceItem invItem = InvoiceItem.find("id = ?1", dto.invoiceItemId).firstResult();
-            if (invItem != null) {
-                if (invItem.invoice != null) {
-                    assertInvoiceUtilizavel(invItem.invoice);
-                } else if (invItem.invoiceId != null) {
-                    assertInvoiceUtilizavel(requireInvoice(invItem.invoiceId));
-                }
-                invItem.quantidadeRecebida = invItem.quantidadeRecebida.add(item.quantidade);
-                invItem.quantidadePendente = invItem.quantidade.subtract(invItem.quantidadeRecebida);
-                if (invItem.quantidadeRecebida.compareTo(invItem.quantidade) >= 0) {
-                    invItem.status = InvoiceItem.StatusItem.COMPLETO;
-                } else {
-                    invItem.status = InvoiceItem.StatusItem.PARCIAL;
-                }
-                InvoiceItem.persist(invItem);
-            }
+        if (linha != null) {
+            linha.quantidadeRecebida = Objects.requireNonNullElse(linha.quantidadeRecebida, BigDecimal.ZERO)
+                    .add(item.quantidade);
+            linha.quantidadePendente = pendenteInvoice(linha);
+            linha.status = linha.quantidadePendente.signum() == 0
+                    ? InvoiceItem.StatusItem.COMPLETO : InvoiceItem.StatusItem.PARCIAL;
         }
 
         if (item.lote != null) {
@@ -1303,6 +1319,126 @@ public class EstoqueService {
         }
         
         return toItemEstoqueDtoCompleto(item);
+    }
+
+    public List<RecebimentoInvoiceDto.Revisao> revisarRecebimentoInvoice(Long invoiceId, RecebimentoInvoiceDto pedido) {
+        requireInvoiceUtilizavel(invoiceId);
+        return revisarLinhasRecebimento(invoiceId, pedido, linhasInvoiceParaRecebimento(invoiceId));
+    }
+
+    @Transactional
+    public RecebimentoInvoiceDto.Resultado receberInvoice(Long invoiceId, RecebimentoInvoiceDto pedido,
+                                                         Long usuarioId, String usuarioNome) {
+        validarPedidoRecebimento(pedido);
+        Invoice invoice = lockInvoiceParaEntrada(invoiceId);
+        String prefixo = "ENTRADA-INVOICE:" + invoiceId + ":" + pedido.requisicaoId() + ":";
+        long registradas = MovimentacaoEstoque.count("chaveIdempotencia like ?1", prefixo + "%");
+        if (registradas > 0) return new RecebimentoInvoiceDto.Resultado((int) registradas, List.of());
+        Map<Long, InvoiceItem> itens = linhasInvoiceParaRecebimento(invoiceId);
+        List<RecebimentoInvoiceDto.Revisao> revisao = revisarLinhasRecebimento(invoiceId, pedido, itens);
+        if (revisao.stream().anyMatch(linha -> !linha.problemas().isEmpty())) {
+            return new RecebimentoInvoiceDto.Resultado(0, revisao);
+        }
+        for (int i = 0; i < revisao.size(); i++) {
+            var linha = revisao.get(i);
+            InvoiceItem origem = itens.get(linha.itemInvoiceId());
+            EntradaEstoqueDto entrada = new EntradaEstoqueDto();
+            entrada.invoiceId = invoice.id;
+            entrada.invoiceItemId = origem.id;
+            entrada.fornecedorId = invoice.fornecedorId;
+            entrada.partNumber = origem.partNumber;
+            entrada.descricao = origem.descricao;
+            entrada.unidade = origem.unidade;
+            entrada.quantidade = linha.entrada().quantidade();
+            entrada.serialNumber = linha.entrada().serial();
+            entrada.localizacao = linha.entrada().localizacao();
+            if ("USD".equalsIgnoreCase(invoice.moeda)) entrada.valorUnitarioUsd = origem.valorUnitario;
+            if ("BRL".equalsIgnoreCase(invoice.moeda)) entrada.valorUnitarioBrl = origem.valorUnitario;
+            registrarEntrada(entrada, usuarioId, usuarioNome, prefixo + i);
+        }
+        return new RecebimentoInvoiceDto.Resultado(revisao.size(), List.of());
+    }
+
+    private Invoice lockInvoiceParaEntrada(Long invoiceId) {
+        Invoice invoice = Invoice.<Invoice>find("id = ?1", invoiceId)
+                .withLock(LockModeType.PESSIMISTIC_WRITE).firstResult();
+        if (invoice == null) throw new NotFoundException();
+        assertInvoiceUtilizavel(invoice);
+        return invoice;
+    }
+
+    private static Map<Long, InvoiceItem> linhasInvoiceParaRecebimento(Long invoiceId) {
+        List<InvoiceItem> itens = InvoiceItem.list("invoice.id = ?1", invoiceId);
+        return itens.stream().collect(Collectors.toMap(item -> item.id, item -> item));
+    }
+
+    private List<RecebimentoInvoiceDto.Revisao> revisarLinhasRecebimento(
+            Long invoiceId, RecebimentoInvoiceDto pedido, Map<Long, InvoiceItem> itens) {
+        validarPedidoRecebimento(pedido);
+        Map<String, List<InvoiceItem>> porPn = itens.values().stream()
+                .collect(Collectors.groupingBy(linha -> pnRecebimento(linha.partNumber)));
+        Map<Long, BigDecimal> totais = new HashMap<>();
+        Set<List<String>> seriais = new HashSet<>();
+        List<RecebimentoInvoiceDto.Revisao> revisao = new ArrayList<>();
+        for (var entrada : pedido.linhas()) {
+            var normalizada = new RecebimentoInvoiceDto.Linha(
+                    textoRecebimento(entrada.pn()), entrada.quantidade(), entrada.linhaInvoice(),
+                    textoRecebimento(entrada.serial()), textoRecebimento(entrada.localizacao()));
+            String pn = pnRecebimento(normalizada.pn());
+            List<String> problemas = new ArrayList<>();
+            List<InvoiceItem> candidatas = porPn.getOrDefault(pn, List.of()).stream()
+                    .filter(item -> entrada.linhaInvoice() == null || entrada.linhaInvoice().equals(item.linha))
+                    .toList();
+            InvoiceItem item = candidatas.size() == 1 ? candidatas.getFirst() : null;
+            if (item == null) problemas.add(candidatas.isEmpty() ? "pnNotFound" : "ambiguous");
+            if (!quantidadeRecebimentoValida(entrada.quantidade())) problemas.add("quantity");
+            if (normalizada.serial() != null) {
+                if (normalizada.serial().length() > 100
+                        || entrada.quantidade() == null || entrada.quantidade().compareTo(BigDecimal.ONE) != 0) {
+                    problemas.add("serial");
+                } else if (!seriais.add(List.of(pn, pnRecebimento(normalizada.serial())))) {
+                    problemas.add("serialDuplicate");
+                } else if (ItemEstoque.count("invoice.id = ?1 and lower(trim(partNumber)) = ?2 and lower(trim(serialNumber)) = ?3",
+                        invoiceId, pn, pnRecebimento(normalizada.serial())) > 0) {
+                    problemas.add("serialDuplicate");
+                }
+            }
+            if (normalizada.localizacao() != null && normalizada.localizacao().length() > 100) problemas.add("location");
+            if (item != null && quantidadeRecebimentoValida(entrada.quantidade())) {
+                totais.merge(item.id, entrada.quantidade(), BigDecimal::add);
+            }
+            revisao.add(new RecebimentoInvoiceDto.Revisao(normalizada, item == null ? null : item.id,
+                    item == null ? null : item.linha, item == null ? null : pendenteInvoice(item), problemas));
+        }
+        for (var linha : revisao) {
+            BigDecimal total = totais.get(linha.itemInvoiceId());
+            if (total != null && total.compareTo(linha.pendente()) > 0) linha.problemas().add("excess");
+        }
+        return revisao;
+    }
+
+    private static void validarPedidoRecebimento(RecebimentoInvoiceDto pedido) {
+        if (pedido == null || pedido.requisicaoId() == null || pedido.linhas() == null
+                || pedido.linhas().isEmpty() || pedido.linhas().size() > 200
+                || pedido.linhas().stream().anyMatch(Objects::isNull)) throw new BadRequestException();
+    }
+
+    private static String textoRecebimento(String texto) {
+        return texto == null || texto.isBlank() ? null : texto.strip();
+    }
+
+    private static String pnRecebimento(String pn) {
+        return pn == null ? "" : pn.strip().toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean quantidadeRecebimentoValida(BigDecimal quantidade) {
+        return quantidade != null && quantidade.signum() > 0 && quantidade.stripTrailingZeros().scale() <= 3
+                && quantidade.compareTo(new BigDecimal("9999999.999")) <= 0;
+    }
+
+    private static BigDecimal pendenteInvoice(InvoiceItem item) {
+        return item.quantidade.subtract(Objects.requireNonNullElse(item.quantidadeRecebida, BigDecimal.ZERO))
+                .max(BigDecimal.ZERO);
     }
     
     /**
@@ -1531,7 +1667,198 @@ public class EstoqueService {
         int totalPages = size > 0 ? (int) Math.ceil((double) total / size) : 0;
         return new PageResponse<>(dtos, total, totalPages, page, size, "dataMovimentacao,desc");
     }
-    
+
+    /**
+     * Listagem paginada agrupada: saídas de kit FCU viram um registro por OS (accordion);
+     * demais movimentações permanecem unitárias.
+     */
+    @SuppressWarnings("unchecked")
+    public PageResponse<MovimentacaoGrupoDto> listarMovimentacoesAgrupadas(
+            int page, int size, Long itemId, String tipo,
+            String partNumber, LocalDate dataInicio, LocalDate dataFim) {
+        int p = Math.max(page, 0);
+        int s = size > 0 ? Math.min(size, 200) : 30;
+
+        StringBuilder where = new StringBuilder(" WHERE m.tenant_id = :filterTid ");
+        Map<String, Object> params = new HashMap<>();
+        params.put("filterTid", tenantDataAccess.currentTenantIdStr());
+
+        if (itemId != null) {
+            where.append(" AND m.item_estoque_id = :itemId ");
+            params.put("itemId", itemId);
+        }
+        if (tipo != null && !tipo.isBlank()) {
+            where.append(" AND m.tipo_movimentacao = :tipo ");
+            params.put("tipo", tipo.trim().toUpperCase(Locale.ROOT));
+        }
+        if (partNumber != null && !partNumber.isBlank()) {
+            where.append(" AND LOWER(TRIM(i.part_number)) LIKE LOWER(:pn) ");
+            params.put("pn", "%" + partNumber.trim() + "%");
+        }
+        if (dataInicio != null) {
+            where.append(" AND m.data_movimentacao >= :d0 ");
+            params.put("d0", dataInicio.atStartOfDay());
+        }
+        if (dataFim != null) {
+            where.append(" AND m.data_movimentacao < :d1 ");
+            params.put("d1", dataFim.plusDays(1).atStartOfDay());
+        }
+
+        String kitCond = " (COALESCE(m.origem_saida, '') = 'OS_FCU_KIT' OR (m.origem_saida IS NULL AND COALESCE(m.motivo, '') LIKE 'Kit FCU na OS%')) "
+                + "AND m.os_id IS NOT NULL AND m.tipo_movimentacao = 'SAIDA' ";
+
+        String unionSql =
+                "SELECT g.tipo_grupo, g.os_id, g.data_ref, g.qtd_total, g.qtd_itens, g.amostra_id, "
+                        + "g.usuario_nome, g.motivo, g.tipo_mov, g.origem, g.item_id "
+                        + "FROM ( "
+                        + "  SELECT 'KIT_FCU' AS tipo_grupo, m.os_id AS os_id, MAX(m.data_movimentacao) AS data_ref, "
+                        + "         COALESCE(SUM(m.quantidade),0) AS qtd_total, COUNT(*) AS qtd_itens, "
+                        + "         MIN(m.id) AS amostra_id, MAX(m.usuario_nome) AS usuario_nome, "
+                        + "         MAX(m.motivo) AS motivo, 'SAIDA' AS tipo_mov, 'OS_FCU_KIT' AS origem, "
+                        + "         NULL AS item_id "
+                        + "  FROM movimentacao_estoque m "
+                        + "  LEFT JOIN item_estoque i ON i.id = m.item_estoque_id AND i.tenant_id = m.tenant_id "
+                        + where + " AND " + kitCond
+                        + "  GROUP BY m.os_id "
+                        + "  UNION ALL "
+                        + "  SELECT 'UNITARIO' AS tipo_grupo, m.os_id AS os_id, m.data_movimentacao AS data_ref, "
+                        + "         m.quantidade AS qtd_total, 1 AS qtd_itens, m.id AS amostra_id, "
+                        + "         m.usuario_nome AS usuario_nome, m.motivo AS motivo, "
+                        + "         m.tipo_movimentacao AS tipo_mov, m.origem_saida AS origem, "
+                        + "         m.item_estoque_id AS item_id "
+                        + "  FROM movimentacao_estoque m "
+                        + "  LEFT JOIN item_estoque i ON i.id = m.item_estoque_id AND i.tenant_id = m.tenant_id "
+                        + where + " AND NOT (" + kitCond + ") "
+                        + ") g ORDER BY g.data_ref DESC, g.amostra_id DESC";
+
+        String countSql = "SELECT COUNT(*) FROM ( "
+                + "  SELECT m.os_id FROM movimentacao_estoque m "
+                + "  LEFT JOIN item_estoque i ON i.id = m.item_estoque_id AND i.tenant_id = m.tenant_id "
+                + where + " AND " + kitCond + " GROUP BY m.os_id "
+                + "  UNION ALL "
+                + "  SELECT m.id FROM movimentacao_estoque m "
+                + "  LEFT JOIN item_estoque i ON i.id = m.item_estoque_id AND i.tenant_id = m.tenant_id "
+                + where + " AND NOT (" + kitCond + ") "
+                + ") c";
+
+        var em = MovimentacaoEstoque.getEntityManager();
+        Query countQ = em.createNativeQuery(countSql);
+        Query dataQ = em.createNativeQuery(unionSql);
+        for (Map.Entry<String, Object> e : params.entrySet()) {
+            countQ.setParameter(e.getKey(), e.getValue());
+            dataQ.setParameter(e.getKey(), e.getValue());
+        }
+        Number totalNum = (Number) countQ.getSingleResult();
+        long total = totalNum != null ? totalNum.longValue() : 0L;
+        dataQ.setFirstResult(p * s);
+        dataQ.setMaxResults(s);
+        List<Object[]> rows = dataQ.getResultList();
+
+        List<MovimentacaoGrupoDto> content = new ArrayList<>();
+        for (Object[] r : rows) {
+            MovimentacaoGrupoDto g = new MovimentacaoGrupoDto();
+            g.tipoGrupo = r[0] != null ? r[0].toString() : "UNITARIO";
+            g.osId = r[1] != null ? ((Number) r[1]).longValue() : null;
+            g.dataMovimentacao = toLocalDateTime(r[2]);
+            g.quantidadeTotal = toBigDecimal(r[3]);
+            g.quantidadeItens = r[4] != null ? ((Number) r[4]).intValue() : 0;
+            g.movimentacaoAmostraId = r[5] != null ? ((Number) r[5]).longValue() : null;
+            g.usuarioNome = r[6] != null ? r[6].toString() : null;
+            g.motivo = r[7] != null ? r[7].toString() : null;
+            g.tipoMovimentacao = r[8] != null ? r[8].toString() : null;
+            g.origemSaida = r[9] != null ? r[9].toString() : null;
+            g.expandivel = "KIT_FCU".equals(g.tipoGrupo);
+            g.chaveGrupo = "KIT_FCU".equals(g.tipoGrupo) && g.osId != null
+                    ? "OS_FCU_KIT|" + g.osId
+                    : ("MOV|" + g.movimentacaoAmostraId);
+
+            if ("KIT_FCU".equals(g.tipoGrupo) && g.osId != null) {
+                enriquecerGrupoKitComOsFcu(g);
+                g.itens = listarItensSaidaKitOs(g.osId);
+            } else if (g.movimentacaoAmostraId != null) {
+                MovimentacaoEstoque mov = MovimentacaoEstoque.findById(g.movimentacaoAmostraId);
+                if (mov != null) {
+                    MovimentacaoEstoqueDto dto = toMovimentacaoDto(mov);
+                    g.itens = List.of(dto);
+                    if (g.fcuPn == null) {
+                        g.fcuPn = dto.itemPartNumber;
+                    }
+                }
+            }
+            content.add(g);
+        }
+
+        int totalPages = s > 0 ? (int) Math.ceil(total / (double) s) : 0;
+        return new PageResponse<>(content, total, totalPages, p, s, null);
+    }
+
+    private void enriquecerGrupoKitComOsFcu(MovimentacaoGrupoDto g) {
+        OS os = OS.findById(g.osId);
+        if (os == null) {
+            return;
+        }
+        g.idOs = os.idOs;
+        g.clienteNome = os.clienteNome;
+        g.fcuId = os.idFcu;
+        if (os.idFcu != null && os.idFcu > 0) {
+            Fcu fcu = Fcu.findById(os.idFcu);
+            if (fcu != null) {
+                g.fcuPn = fcu.pn;
+                g.fcuDescricao = fcu.fcuDescription;
+                g.fcuModelo = fcu.modelo;
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<MovimentacaoEstoqueDto> listarItensSaidaKitOs(Long osId) {
+        List<MovimentacaoEstoque> saidas = MovimentacaoEstoque.getEntityManager()
+                .createQuery(
+                        "select m from MovimentacaoEstoque m left join fetch m.itemEstoque "
+                                + "where m.osId = :osId and m.tipoMovimentacao = :tipo "
+                                + "and (m.origemSaida = :origem or (m.origemSaida is null and m.motivo like :motivoLike)) "
+                                + "order by m.dataMovimentacao asc, m.id asc")
+                .setParameter("osId", osId)
+                .setParameter("tipo", MovimentacaoEstoque.TipoMovimentacao.SAIDA)
+                .setParameter("origem", OsEstoqueSaidaAutomacaoService.ORIGEM_KIT_FCU)
+                .setParameter("motivoLike", "Kit FCU na OS%")
+                .getResultList();
+        return saidas.stream().map(this::toMovimentacaoDto).collect(Collectors.toList());
+    }
+
+    private static LocalDateTime toLocalDateTime(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (raw instanceof LocalDateTime ldt) {
+            return ldt;
+        }
+        if (raw instanceof java.sql.Timestamp ts) {
+            return ts.toLocalDateTime();
+        }
+        if (raw instanceof java.util.Date d) {
+            return LocalDateTime.ofInstant(d.toInstant(), java.time.ZoneId.systemDefault());
+        }
+        return null;
+    }
+
+    private static BigDecimal toBigDecimal(Object raw) {
+        if (raw == null) {
+            return BigDecimal.ZERO;
+        }
+        if (raw instanceof BigDecimal bd) {
+            return bd;
+        }
+        if (raw instanceof Number n) {
+            return BigDecimal.valueOf(n.doubleValue());
+        }
+        try {
+            return new BigDecimal(raw.toString());
+        } catch (Exception e) {
+            return BigDecimal.ZERO;
+        }
+    }
+
     // ==================== GERAÇÃO DE QR CODE ====================
     
     /**
@@ -2032,6 +2359,47 @@ public class EstoqueService {
     }
 
     /**
+     * Soma quantidades já baixadas para a linha do kit (chave exata ou fatias {@code chave#...}).
+     * Usado para retomar débito parcial sem fingir que a linha inteira já foi consumida.
+     */
+    public BigDecimal quantidadeDebitadaPorChaveLinha(String chaveBase) {
+        if (chaveBase == null || chaveBase.isBlank()) {
+            return BigDecimal.ZERO;
+        }
+        String base = chaveBase.trim();
+        Object raw = MovimentacaoEstoque.getEntityManager()
+                .createQuery("select coalesce(sum(m.quantidade), 0) from MovimentacaoEstoque m "
+                        + "where m.tipoMovimentacao = :tipo "
+                        + "and (m.chaveIdempotencia = :base or m.chaveIdempotencia like :prefix) "
+                        + "and not exists (select e.id from MovimentacaoEstoque e "
+                        + "where e.chaveIdempotencia = concat('ESTORNO|OS_FCU_KIT|', cast(m.osId as string), '|M', cast(m.id as string)))")
+                .setParameter("tipo", MovimentacaoEstoque.TipoMovimentacao.SAIDA)
+                .setParameter("base", base)
+                .setParameter("prefix", base + "#%")
+                .getSingleResult();
+        if (raw instanceof BigDecimal bd) {
+            return bd;
+        }
+        if (raw instanceof Number n) {
+            return BigDecimal.valueOf(n.doubleValue());
+        }
+        return BigDecimal.ZERO;
+    }
+
+    /** Quantidade de movimentos de saída já gravados para a linha (chave base + fatias {@code #n}). */
+    public long contarMovimentosPorChaveLinha(String chaveBase) {
+        if (chaveBase == null || chaveBase.isBlank()) {
+            return 0L;
+        }
+        String base = chaveBase.trim();
+        return MovimentacaoEstoque.count(
+                "tipoMovimentacao = ?1 and (chaveIdempotencia = ?2 or chaveIdempotencia like ?3)",
+                MovimentacaoEstoque.TipoMovimentacao.SAIDA,
+                base,
+                base + "#%");
+    }
+
+    /**
      * Consome por P/N em FIFO; modo estrito (lança {@link IllegalStateException} se faltar). Mantido por compatibilidade
      * com chamadas existentes (ex.: troca eventual paga).
      */
@@ -2069,15 +2437,21 @@ public class EstoqueService {
         Long uid = usuarioId != null ? usuarioId : 0L;
         String unome = usuarioNome != null ? usuarioNome : "Sistema";
 
-        if (chaveIdempotenciaLinha != null && !chaveIdempotenciaLinha.isBlank()
-                && existsMovimentoComChave(chaveIdempotenciaLinha)) {
-            return BigDecimal.ZERO;
+        BigDecimal jaDebitado = BigDecimal.ZERO;
+        if (chaveIdempotenciaLinha != null && !chaveIdempotenciaLinha.isBlank()) {
+            jaDebitado = quantidadeDebitadaPorChaveLinha(chaveIdempotenciaLinha);
+            if (jaDebitado.compareTo(quantidadeTotal) >= 0) {
+                return BigDecimal.ZERO;
+            }
         }
 
         List<ItemEstoque> itens = listarItensDisponiveisFifoPorPartNumber(pn);
 
-        BigDecimal remaining = quantidadeTotal;
-        String chaveFatia = chaveIdempotenciaLinha;
+        BigDecimal remaining = quantidadeTotal.subtract(jaDebitado);
+        // 0 = ainda sem movimento → usa a chave base; depois #1, #2... (continua após parciais).
+        long nextFatiaIdx = chaveIdempotenciaLinha != null && !chaveIdempotenciaLinha.isBlank()
+                ? contarMovimentosPorChaveLinha(chaveIdempotenciaLinha)
+                : 0L;
 
         for (ItemEstoque item : itens) {
             if (remaining.compareTo(BigDecimal.ZERO) <= 0) {
@@ -2091,8 +2465,14 @@ public class EstoqueService {
             BigDecimal livre = operacaoReservas.livreParaOs(item, osPk);
             if (livre.signum() <= 0) continue;
             BigDecimal usar = remaining.min(livre);
+            String chaveFatia = null;
+            if (chaveIdempotenciaLinha != null && !chaveIdempotenciaLinha.isBlank()) {
+                chaveFatia = nextFatiaIdx == 0
+                        ? chaveIdempotenciaLinha
+                        : chaveIdempotenciaLinha + "#" + nextFatiaIdx;
+                nextFatiaIdx++;
+            }
             saidaEstoque(item.id, osPk, usar, uid, unome, motivo, origemSaida, idProdutoCatalogo, chaveFatia);
-            chaveFatia = null;
             remaining = remaining.subtract(usar);
         }
 
@@ -2442,5 +2822,343 @@ public class EstoqueService {
             return OsEstoqueSaidaAutomacaoService.ORIGEM_TROCAS_EVENTUAL;
         }
         return null;
+    }
+
+    // ==================== ESTORNO DÉBITO KIT FCU ====================
+
+    public boolean podeEstornarDebitoEstoque(Long usuarioId) {
+        if (usuarioId == null || usuarioId <= 0 || usuarioId > Integer.MAX_VALUE) {
+            return false;
+        }
+        Usuario u = Usuario.findById(usuarioId.intValue());
+        if (u == null) {
+            return false;
+        }
+        return usuarioPerfisDebito.efetivos(u).stream()
+                .anyMatch(p -> Set.of("ADMIN", "ADMINISTRADOR", "DIRETOR", "SUPRIMENTO").contains(p.getCodigo()));
+    }
+
+    /**
+     * Monta o detalhe do grupo de débito kit FCU a partir de uma movimentação clicada.
+     * Agrupa todas as SAÍDAs {@code OS_FCU_KIT} da mesma OS.
+     */
+    public KitDebitoGrupoDetalheDto obterGrupoDebitoKitPorMovimentacao(Long movimentacaoId) {
+        if (movimentacaoId == null) {
+            throw new BadRequestException("ID da movimentação não informado.");
+        }
+        MovimentacaoEstoque mov = MovimentacaoEstoque.findById(movimentacaoId);
+        if (mov == null) {
+            throw new NotFoundException("Movimentação não encontrada: " + movimentacaoId);
+        }
+        Long osId = mov.osId;
+        String origem = inferOrigemSaidaRastreio(mov.origemSaida, mov.motivo);
+        if (osId == null || osId <= 0
+                || !OsEstoqueSaidaAutomacaoService.ORIGEM_KIT_FCU.equals(origem)) {
+            throw new BadRequestException(
+                    "Esta movimentação não pertence a um débito de kit FCU. "
+                            + "A reversão em grupo está disponível apenas para saídas OS_FCU_KIT.");
+        }
+        return montarGrupoDebitoKit(osId, movimentacaoId);
+    }
+
+    public KitDebitoGrupoDetalheDto obterGrupoDebitoKitPorOs(Long osId) {
+        if (osId == null || osId <= 0) {
+            throw new BadRequestException("OS inválida.");
+        }
+        return montarGrupoDebitoKit(osId, null);
+    }
+
+    private KitDebitoGrupoDetalheDto montarGrupoDebitoKit(Long osId, Long movimentacaoOrigemId) {
+        KitDebitoGrupoDetalheDto out = new KitDebitoGrupoDetalheDto();
+        out.osId = osId;
+        out.movimentacaoOrigemId = movimentacaoOrigemId;
+        out.origemSaida = OsEstoqueSaidaAutomacaoService.ORIGEM_KIT_FCU;
+
+        OS os = OS.findById(osId);
+        if (os != null) {
+            out.idOs = os.idOs;
+            out.clienteNome = os.clienteNome;
+            out.dtAberturaOs = os.dtAbertura != null ? os.dtAbertura.atStartOfDay() : null;
+            out.fcuId = os.idFcu;
+        }
+
+        if (out.fcuId != null && out.fcuId > 0) {
+            Fcu fcu = Fcu.findById(out.fcuId);
+            if (fcu != null) {
+                out.fcuPn = fcu.pn;
+                out.fcuCodigo = fcu.fcuCodigo;
+                out.fcuDescricao = fcu.fcuDescription;
+                out.fcuModelo = fcu.modelo;
+            }
+        }
+
+        @SuppressWarnings("unchecked")
+        List<MovimentacaoEstoque> saidas = MovimentacaoEstoque.getEntityManager()
+                .createQuery(
+                        "select m from MovimentacaoEstoque m left join fetch m.itemEstoque "
+                                + "where m.osId = :osId and m.tipoMovimentacao = :tipo "
+                                + "and (m.origemSaida = :origem or (m.origemSaida is null and m.motivo like :motivoLike)) "
+                                + "order by m.dataMovimentacao asc, m.id asc")
+                .setParameter("osId", osId)
+                .setParameter("tipo", MovimentacaoEstoque.TipoMovimentacao.SAIDA)
+                .setParameter("origem", OsEstoqueSaidaAutomacaoService.ORIGEM_KIT_FCU)
+                .setParameter("motivoLike", "Kit FCU na OS%")
+                .getResultList();
+
+        BigDecimal total = BigDecimal.ZERO;
+        LocalDateTime dataDebito = null;
+        String usuarioDebito = null;
+        for (MovimentacaoEstoque s : saidas) {
+            KitDebitoGrupoItemDto item = toGrupoItemDto(s);
+            Long estornoId = encontrarEstornoDaSaida(osId, s.id);
+            item.jaEstornado = estornoId != null;
+            item.movimentacaoEstornoId = estornoId;
+            if (item.jaEstornado) {
+                out.quantidadeItensJaEstornados++;
+            } else {
+                out.quantidadeItensPendentesEstorno++;
+            }
+            if (s.quantidade != null) {
+                total = total.add(s.quantidade);
+            }
+            if (dataDebito == null && s.dataMovimentacao != null) {
+                dataDebito = s.dataMovimentacao;
+            }
+            if (usuarioDebito == null && s.usuarioNome != null) {
+                usuarioDebito = s.usuarioNome;
+            }
+            if (out.motivoResumo == null && s.motivo != null) {
+                out.motivoResumo = s.motivo;
+            }
+            if (item.produtoNome == null && item.produtoCatalogoId != null) {
+                Product p = Product.findById(item.produtoCatalogoId);
+                if (p != null) {
+                    item.produtoNome = p.name;
+                }
+            }
+            out.itens.add(item);
+        }
+
+        out.quantidadeItens = out.itens.size();
+        out.quantidadeTotal = total;
+        out.dataDebito = dataDebito;
+        out.usuarioDebitoNome = usuarioDebito;
+        out.jaEstornadoIntegralmente = out.quantidadeItens > 0
+                && out.quantidadeItensPendentesEstorno == 0;
+        out.podeEstornar = out.quantidadeItensPendentesEstorno > 0;
+        if (out.quantidadeItens == 0) {
+            out.mensagem = "Nenhuma saída de kit FCU encontrada para esta OS.";
+        } else if (out.jaEstornadoIntegralmente) {
+            out.mensagem = "Todas as saídas deste kit já foram estornadas.";
+        } else if (out.quantidadeItensJaEstornados > 0) {
+            out.mensagem = "Estorno parcial: algumas linhas já foram revertidas.";
+        } else {
+            out.mensagem = "Débito de kit FCU elegível para reversão.";
+        }
+        return out;
+    }
+
+    private KitDebitoGrupoItemDto toGrupoItemDto(MovimentacaoEstoque s) {
+        KitDebitoGrupoItemDto item = new KitDebitoGrupoItemDto();
+        item.movimentacaoId = s.id;
+        item.itemEstoqueId = s.itemEstoqueId;
+        item.quantidade = s.quantidade;
+        item.chaveIdempotencia = s.chaveIdempotencia;
+        item.motivo = s.motivo;
+        item.usuarioNome = s.usuarioNome;
+        item.dataMovimentacao = s.dataMovimentacao;
+        item.produtoCatalogoId = s.idProdutoCatalogo;
+        if (s.itemEstoque != null) {
+            item.itemCodigoRastreio = s.itemEstoque.codigoRastreio;
+            item.partNumber = s.itemEstoque.partNumber;
+        }
+        return item;
+    }
+
+    private static String chaveEstornoSaida(Long osId, Long saidaMovId) {
+        return "ESTORNO|OS_FCU_KIT|" + osId + "|M" + saidaMovId;
+    }
+
+    private Long encontrarEstornoDaSaida(Long osId, Long saidaMovId) {
+        if (osId == null || saidaMovId == null) {
+            return null;
+        }
+        String chave = chaveEstornoSaida(osId, saidaMovId);
+        MovimentacaoEstoque est = MovimentacaoEstoque
+                .find("chaveIdempotencia = ?1 and tipoMovimentacao = ?2",
+                        chave, MovimentacaoEstoque.TipoMovimentacao.DEVOLUCAO)
+                .firstResult();
+        return est != null ? est.id : null;
+    }
+
+    /**
+     * Estorna (reverte) as saídas de kit FCU ainda não revertidas da OS, devolvendo saldo aos itens
+     * e registrando {@link MovimentacaoEstoque.TipoMovimentacao#DEVOLUCAO} + {@link EstoqueAuditoria}.
+     */
+    @Transactional
+    public EstornarKitDebitoResultadoDto estornarDebitoKitOs(
+            Long osId,
+            String motivo,
+            Long usuarioId,
+            String usuarioNome,
+            String usuarioEmail,
+            String ip,
+            String userAgent) {
+        EstornarKitDebitoResultadoDto out = new EstornarKitDebitoResultadoDto();
+        out.osId = osId;
+
+        if (!podeEstornarDebitoEstoque(usuarioId)) {
+            throw new ForbiddenException(
+                    "Apenas Suprimento, Administrador ou Diretor podem estornar débito de kit no estoque.");
+        }
+        if (motivo == null || motivo.isBlank() || motivo.trim().length() < 8) {
+            throw new BadRequestException("Informe o motivo do estorno (mínimo 8 caracteres) para auditoria.");
+        }
+        String motivoLimpo = motivo.trim();
+
+        OS.findById(osId, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+        KitDebitoGrupoDetalheDto grupo = montarGrupoDebitoKit(osId, null);
+        out.fcuId = grupo.fcuId;
+        if (grupo.quantidadeItens == 0) {
+            out.sucesso = false;
+            out.mensagem = "Nenhuma saída de kit FCU para estornar nesta OS.";
+            return out;
+        }
+        if (!grupo.podeEstornar) {
+            out.sucesso = false;
+            out.mensagem = "Todas as saídas deste kit já foram estornadas.";
+            out.itens = grupo.itens;
+            return out;
+        }
+
+        Long uid = usuarioId != null ? usuarioId : 0L;
+        String unome = usuarioNome != null && !usuarioNome.isBlank() ? usuarioNome : "Sistema";
+        BigDecimal totalEstornado = BigDecimal.ZERO;
+        int qtdLinhas = 0;
+        StringBuilder detalhe = new StringBuilder();
+        detalhe.append('[');
+
+        for (KitDebitoGrupoItemDto linha : grupo.itens) {
+            if (linha.jaEstornado) {
+                out.itens.add(linha);
+                continue;
+            }
+            MovimentacaoEstoque saida = MovimentacaoEstoque.findById(linha.movimentacaoId);
+            if (saida == null) {
+                continue;
+            }
+            String chaveEstorno = chaveEstornoSaida(osId, saida.id);
+            if (existsMovimentoComChave(chaveEstorno)) {
+                linha.jaEstornado = true;
+                out.itens.add(linha);
+                continue;
+            }
+
+            ItemEstoque item = ItemEstoque.findById(saida.itemEstoqueId, jakarta.persistence.LockModeType.PESSIMISTIC_WRITE);
+            if (item == null) {
+                throw new IllegalStateException(
+                        "Item de estoque " + saida.itemEstoqueId + " não encontrado para estorno.");
+            }
+            BigDecimal qtd = saida.quantidade != null ? saida.quantidade : BigDecimal.ZERO;
+            if (qtd.compareTo(BigDecimal.ZERO) <= 0) {
+                continue;
+            }
+
+            BigDecimal anterior = item.quantidade != null ? item.quantidade : BigDecimal.ZERO;
+            item.quantidade = anterior.add(qtd);
+            if (item.status == ItemEstoque.StatusItemEstoque.CONSUMIDO) {
+                item.status = ItemEstoque.StatusItemEstoque.DISPONIVEL;
+                item.osId = null;
+                item.dataConsumo = null;
+                item.consumidoPor = null;
+            }
+            item.persist();
+
+            sincronizarQuantidadesLote(item.loteId != null ? item.loteId : item.lote != null ? item.lote.id : null);
+
+            MovimentacaoEstoque estorno = new MovimentacaoEstoque();
+            estorno.itemEstoque = item;
+            estorno.tipoMovimentacao = MovimentacaoEstoque.TipoMovimentacao.DEVOLUCAO;
+            estorno.quantidade = qtd;
+            estorno.quantidadeAnterior = anterior;
+            estorno.quantidadePosterior = item.quantidade;
+            estorno.osId = osId;
+            estorno.usuarioId = uid;
+            estorno.usuarioNome = unome;
+            estorno.localizacaoDestino = item.localizacao;
+            estorno.motivo = "Estorno kit FCU OS " + osId + ": " + motivoLimpo;
+            estorno.observacoes = "Reversão da saída id=" + saida.id
+                    + (saida.chaveIdempotencia != null ? " chave=" + saida.chaveIdempotencia : "");
+            estorno.origemSaida = EstoqueAuditoria.ORIGEM_KIT_FCU_ESTORNO;
+            estorno.idProdutoCatalogo = saida.idProdutoCatalogo;
+            estorno.chaveIdempotencia = chaveEstorno;
+            estorno.persist();
+
+            linha.jaEstornado = true;
+            linha.movimentacaoEstornoId = estorno.id;
+            out.itens.add(linha);
+            totalEstornado = totalEstornado.add(qtd);
+            qtdLinhas++;
+
+            if (detalhe.length() > 1) {
+                detalhe.append(',');
+            }
+            detalhe.append('{')
+                    .append("\"saidaId\":").append(saida.id)
+                    .append(",\"estornoId\":").append(estorno.id)
+                    .append(",\"itemId\":").append(item.id)
+                    .append(",\"pn\":\"").append(escapeJson(item.partNumber)).append('"')
+                    .append(",\"qtd\":").append(qtd.toPlainString())
+                    .append('}');
+        }
+        detalhe.append(']');
+
+        if (qtdLinhas == 0) {
+            out.sucesso = false;
+            out.mensagem = "Nenhuma linha pôde ser estornada (já revertidas ou inválidas).";
+            out.quantidadeTotalEstornada = BigDecimal.ZERO;
+            return out;
+        }
+
+        EstoqueAuditoria aud = new EstoqueAuditoria();
+        aud.acao = EstoqueAuditoria.ACAO_ESTORNO_KIT_FCU;
+        aud.origem = OsEstoqueSaidaAutomacaoService.ORIGEM_KIT_FCU;
+        aud.osId = osId;
+        aud.fcuId = grupo.fcuId;
+        aud.chaveGrupo = "ESTORNO|OS_FCU_KIT|" + osId;
+        aud.motivo = motivoLimpo;
+        aud.detalheJson = detalhe.toString();
+        aud.qtdItens = qtdLinhas;
+        aud.quantidadeTotal = totalEstornado;
+        aud.usuarioId = uid;
+        aud.usuarioNome = unome;
+        aud.usuarioEmail = usuarioEmail;
+        aud.ipOrigem = ip;
+        aud.userAgent = userAgent != null && userAgent.length() > 500
+                ? userAgent.substring(0, 500) : userAgent;
+        aud.persist();
+
+        try {
+            if (osEstoqueSaidaAutomacao != null && osEstoqueSaidaAutomacao.isResolvable()) {
+                osEstoqueSaidaAutomacao.get().listarDeficitDaOs(osId);
+            }
+        } catch (Exception e) {
+            System.err.println("EstoqueService.estornarDebitoKitOs - recalcular déficit OS " + osId
+                    + ": " + e.getMessage());
+        }
+
+        out.sucesso = true;
+        out.auditoriaId = aud.id;
+        out.quantidadeItensEstornados = qtdLinhas;
+        out.quantidadeTotalEstornada = totalEstornado;
+        out.mensagem = "Estorno concluído: " + qtdLinhas + " produto(s) devolvido(s) ao estoque.";
+        return out;
+    }
+
+    private static String escapeJson(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        return raw.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 }

@@ -247,6 +247,8 @@ import { DialogNoteFieldComponent } from '../../shared/dialog-note-field/dialog-
     <p-dialog styleClass="as-hero-dialog invoice-dialog" [(visible)]="showInvoiceDialog" 
               [header]="invoiceEditando?.id ? ('estoque.invoices.dialog.edit' | translate) : ('estoque.invoices.dialog.new' | translate)"
               [modal]="true"
+              [closable]="!salvandoFornecedor" [closeOnEscape]="!salvandoFornecedor"
+              (onHide)="novoFornecedor = null"
               [style]="{width: '800px'}"
               [contentStyle]="{'overflow': 'visible'}"
              >
@@ -260,8 +262,8 @@ import { DialogNoteFieldComponent } from '../../shared/dialog-note-field/dialog-
               <input pInputText [(ngModel)]="invoiceEditando.numeroInvoice" [placeholder]="'estoque.invoices.dialog.ph.number' | translate">
             </div>
             <div class="form-field">
-              <label>{{ 'estoque.invoices.dialog.field.supplier' | translate }}</label>
-              <p-dropdown [(ngModel)]="invoiceEditando.fornecedorId" 
+              <label for="invoice-supplier">{{ 'estoque.invoices.dialog.field.supplier' | translate }}</label>
+              <p-dropdown inputId="invoice-supplier" [(ngModel)]="invoiceEditando.fornecedorId"
                           [options]="fornecedores" 
                           optionLabel="razaoSocial" 
                           optionValue="id"
@@ -277,6 +279,30 @@ import { DialogNoteFieldComponent } from '../../shared/dialog-note-field/dialog-
                   </div>
                 </ng-template>
               </p-dropdown>
+              <button *ngIf="!novoFornecedor" pButton type="button" icon="pi pi-plus" class="p-button-text supplier-shortcut"
+                      [label]="'estoque.invoices.supplier.create' | translate" (click)="abrirCadastroFornecedor()"></button>
+              <section *ngIf="novoFornecedor as cadastro" class="invoice-supplier-form"
+                       aria-labelledby="invoice-supplier-form-title">
+                <h4 id="invoice-supplier-form-title" class="invoice-supplier-title">
+                  <i class="pi pi-truck" aria-hidden="true"></i>
+                  {{ 'estoque.invoices.supplier.create' | translate }}
+                </h4>
+                <label for="invoice-supplier-name">{{ 'estoque.invoices.supplier.name' | translate }} *</label>
+                <input id="invoice-supplier-name" pInputText [(ngModel)]="cadastro.razaoSocial"
+                       maxlength="255" [disabled]="salvandoFornecedor">
+                <label for="invoice-supplier-country">{{ 'estoque.invoices.dialog.field.originCountry' | translate }} *</label>
+                <p-dropdown inputId="invoice-supplier-country" [(ngModel)]="cadastro.paisOrigem"
+                            [options]="paises" optionLabel="label" optionValue="value" appendTo="body"
+                            [placeholder]="'estoque.invoices.dialog.field.originCountry' | translate"
+                            [disabled]="salvandoFornecedor" styleClass="w-full"></p-dropdown>
+                <div class="invoice-supplier-actions">
+                  <button pButton type="button" class="p-button-text" [disabled]="salvandoFornecedor"
+                          [label]="'common.actions.cancel' | translate" (click)="novoFornecedor = null"></button>
+                  <button pButton type="button" icon="pi pi-check" [loading]="salvandoFornecedor"
+                          [disabled]="salvandoFornecedor || !cadastro.razaoSocial.trim() || !cadastro.paisOrigem"
+                          [label]="'estoque.invoices.supplier.save' | translate" (click)="salvarFornecedorInvoice()"></button>
+                </div>
+              </section>
             </div>
             <div class="form-field">
               <label>{{ 'estoque.invoices.dialog.field.issueDate' | translate }}</label>
@@ -398,11 +424,12 @@ import { DialogNoteFieldComponent } from '../../shared/dialog-note-field/dialog-
       </div>
       <ng-template pTemplate="footer">
         <div class="dialog-footer">
-          <button pButton [label]="'common.actions.cancel' | translate" class="p-button-text" (click)="cancelarInvoice()"></button>
+          <button pButton [label]="'common.actions.cancel' | translate" class="p-button-text"
+                  [disabled]="salvandoFornecedor" (click)="cancelarInvoice()"></button>
           <button pButton [label]="'estoque.invoices.dialog.save' | translate" icon="pi pi-check" 
                   (click)="salvarInvoice()" 
                   [loading]="salvando"
-                  [disabled]="!invoiceEditando?.numeroInvoice || !invoiceEditando?.fornecedorId"></button>
+                  [disabled]="!!novoFornecedor || !invoiceEditando?.numeroInvoice || !invoiceEditando?.fornecedorId"></button>
         </div>
       </ng-template>
     </p-dialog>
@@ -410,6 +437,41 @@ import { DialogNoteFieldComponent } from '../../shared/dialog-note-field/dialog-
   styleUrls: ['../shared/estoque-datatable.scss'],
   styles: [`
     :host { display: block; width: 100%; box-sizing: border-box; }
+    .supplier-shortcut { align-self: start; }
+    .invoice-supplier-form {
+      --supplier-bg: #e9f8f5;
+      --supplier-border: #9acfc4;
+      --supplier-accent: #087565;
+      --supplier-text: #164e45;
+      display: grid;
+      gap: .55rem;
+      min-width: 0;
+      margin-top: .25rem;
+      padding: .85rem;
+      border: 1px solid var(--supplier-border);
+      border-inline-start: 4px solid var(--supplier-accent);
+      border-radius: .65rem;
+      background: var(--supplier-bg);
+    }
+    :host-context(.dark-theme) .invoice-supplier-form,
+    :host-context([data-theme="dark"]) .invoice-supplier-form {
+      --supplier-bg: #142e2e;
+      --supplier-border: #33645e;
+      --supplier-accent: #55cbbb;
+      --supplier-text: #b9efe4;
+    }
+    .form-section .invoice-supplier-title {
+      display: flex;
+      align-items: center;
+      gap: .5rem;
+      margin: 0 0 .25rem;
+      padding: 0 0 .55rem;
+      border-bottom: 1px solid var(--supplier-border);
+      color: var(--supplier-text);
+    }
+    .form-section .invoice-supplier-title i { color: var(--supplier-accent); }
+    .invoice-supplier-form > label { color: var(--supplier-text); }
+    .invoice-supplier-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .35rem; }
     .invoice-container { width: 100%; max-width: 100%; box-sizing: border-box; }
     
     .page-header { 
@@ -630,6 +692,8 @@ export class InvoiceListComponent implements OnInit {
 
   invoices: Invoice[] = [];
   fornecedores: Fornecedor[] = [];
+  novoFornecedor: Fornecedor | null = null;
+  salvandoFornecedor = false;
   loading = true;
   salvando = false;
   searchTerm = '';
@@ -723,8 +787,39 @@ export class InvoiceListComponent implements OnInit {
 
   carregarFornecedores() {
     this.estoqueService.listarFornecedores({ size: 200 }).subscribe({
-      next: (result) => this.fornecedores = result.content,
+      next: (result) => {
+        const selected = this.fornecedores.find(item => item.id === this.invoiceEditando?.fornecedorId);
+        const fornecedores = result.content ?? [];
+        this.fornecedores = selected && !fornecedores.some(item => item.id === selected.id)
+          ? [selected, ...fornecedores] : fornecedores;
+      },
       error: (err) => console.error('Failed to load suppliers:', err)
+    });
+  }
+
+  abrirCadastroFornecedor(): void {
+    this.novoFornecedor = { razaoSocial: '' };
+  }
+
+  salvarFornecedorInvoice(): void {
+    const cadastro = this.novoFornecedor;
+    const invoice = this.invoiceEditando;
+    if (this.salvandoFornecedor || !invoice || !cadastro?.razaoSocial.trim() || !cadastro.paisOrigem) return;
+
+    this.salvandoFornecedor = true;
+    this.estoqueService.criarFornecedor({ ...cadastro, razaoSocial: cadastro.razaoSocial.trim() }).subscribe({
+      next: fornecedor => {
+        this.salvandoFornecedor = false;
+        this.fornecedores = [fornecedor, ...this.fornecedores.filter(item => item.id !== fornecedor.id)];
+        invoice.fornecedorId = fornecedor.id;
+        this.novoFornecedor = null;
+        this.i18n.addToast(this.messageService, 'success', 'common.toast.success', 'estoque.fornecedorList.toast.saved');
+      },
+      error: err => {
+        this.salvandoFornecedor = false;
+        this.messageService.add({ severity: 'error', summary: this.i18n.translate('common.toast.error'),
+          detail: this.i18n.translateApiError(err?.error, 'estoque.fornecedorList.toast.saveErrorFallback') });
+      }
     });
   }
 

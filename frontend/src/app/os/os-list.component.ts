@@ -1,5 +1,6 @@
 import { Component, OnInit, OnDestroy, inject, ChangeDetectorRef, HostListener } from '@angular/core';
 import { OsExecucaoComponent } from './os-execucao.component';
+import { OsChecklistInspecaoComponent } from './os-checklist-inspecao.component';
 import { OsEtiquetaDialogComponent, EtiquetaOs } from './fluxo/os-etiqueta-dialog.component';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -26,14 +27,14 @@ import { MultiSelectModule } from 'primeng/multiselect';
 import { ConfirmationService, MessageService, MenuItem } from 'primeng/api';
 import { Subject } from 'rxjs';
 import { debounceTime, distinctUntilChanged } from 'rxjs/operators';
-import { OSService, OS, OsPainelResumo, OSSolicitacaoTrocaItem, KitFcuDeficitItem, KitFcuDeficitPreview } from '../core/os.service';
+import { OSService, OS, OsPainelResumo, OSSolicitacaoTrocaItem, KitFcuDeficitItem, KitFcuDeficitPreview, KitFcuDebitoResultado, KitFcuDebitoItem } from '../core/os.service';
 import { TenantFeatureService } from '../core/tenant-feature.service';
 import { TenantFeatureCodes } from '../core/tenant-feature-codes';
 import { FcuCompatService, Fcu } from '../core/fcu.service';
 import { FabricanteService } from '../core/fabricantes.service';
 import { AssociacaoFcuService, AssociacaoFcu } from '../core/associacao-fcu.service';
 import { OSFileService, OSFile, UploadProgress } from '../core/os-file.service';
-import { TipoServicoService, TipoServico } from '../core/tipos-servico.service';
+import { opcoesTipoServicoOs, TipoServicoService, TipoServico } from '../core/tipos-servico.service';
 import { PublicacaoTecnicaService, PublicacaoFcu } from '../core/publicacao-tecnica.service';
 import { PageHelpComponent } from '../shared/page-help/page-help.component';
 import { PageHeroComponent } from '../shared/page-hero/page-hero.component';
@@ -69,6 +70,7 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
   standalone: true,
   imports: [
     OsExecucaoComponent,
+    OsChecklistInspecaoComponent,
     OsEtiquetaDialogComponent,
     ListTableScrollDirective,
     CommonModule,
@@ -389,7 +391,9 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
         [resizable]="false"
         [focusTrap]="true"
         [closeOnEscape]="true"
+        appendTo="body"
         [style]="{width: '900px'}"
+        [breakpoints]="{'960px': '95vw'}"
         [header]="osModalHeader"
         (onHide)="closeOSModal()">
         
@@ -409,6 +413,26 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
                 [placeholder]="osNumberPlaceholder"
                 class="form-input os-number-display"
                 readonly>
+            </div>
+          </div>
+
+          <!-- Estoque: Suprimento / Admin / Diretor — mesmo em OS só-leitura do cadastro -->
+          <div class="estoque-opt-out" *ngIf="podeControlarDebitoEstoqueOs">
+            <div class="estoque-opt-out-row">
+              <p-checkbox
+                inputId="naoAtualizarEstoque"
+                formControlName="naoAtualizarEstoque"
+                [binary]="true"
+                [disabled]="debitandoKitEstoque"
+                (onChange)="onNaoAtualizarEstoqueChange($event)">
+              </p-checkbox>
+              <label for="naoAtualizarEstoque" class="estoque-opt-out-label">
+                <span class="estoque-opt-out-title">Não atualizar Estoque</span>
+                <span class="estoque-opt-out-hint">
+                  Marcado: não debita o kit FCU no estoque.
+                  Desmarque para autorizar a baixa automática do kit deste PN (disponível mesmo quando o cadastro está só em visualização).
+                </span>
+              </label>
             </div>
           </div>
 
@@ -677,16 +701,20 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
                   <p-dropdown 
                     id="tipoServico"
                     formControlName="tipoServicoId"
-                    [options]="tipoServicoOptions"
-                    optionLabel="nome"
+                    [options]="tiposServicoDoFabricante"
+                    optionLabel="rotulo"
                     optionValue="id"
                     [placeholder]="'os.form.ph.serviceType' | translate"
                     [disabled]="isReadOnly"
                     [filter]="true"
-                    filterBy="nome"
+                    filterBy="rotulo"
                     class="form-input">
                   </p-dropdown>
                 </div>
+
+                <app-os-checklist-inspecao class="form-field full-width" *ngIf="checklistTipoSelecionado.length"
+                  [modo]="usandoChecklistSalvo ? 'consulta' : 'previa'" [itens]="checklistTipoSelecionado">
+                </app-os-checklist-inspecao>
 
                 <div class="form-field">
                   <label for="numOsOriginal" class="field-label">
@@ -1543,8 +1571,85 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
       <p-toast></p-toast>
     <p-menu #rowActionsMenu [popup]="true" [model]="rowActions" appendTo="body" styleClass="ops-row-action-menu"></p-menu>
       
-      <!-- Confirmation Dialog -->
-      <p-confirmDialog appendTo="body" [baseZIndex]="12000" styleClass="os-confirm-dialog" [closeOnEscape]="true" [dismissableMask]="false"></p-confirmDialog>
+      <!-- Resultado premium do débito de estoque (kit FCU) -->
+      <p-dialog
+        [(visible)]="showKitDebitoResultadoModal"
+        [modal]="true"
+        [closable]="true"
+        [draggable]="false"
+        [resizable]="false"
+        appendTo="body"
+        [baseZIndex]="13000"
+        [style]="{width: '760px', maxWidth: '96vw'}"
+        styleClass="kit-debito-dlg"
+        [showHeader]="false"
+        (onHide)="fecharKitDebitoResultado()">
+        <div class="kit-debito-shell" *ngIf="kitDebitoResultado as r">
+          <div class="kit-debito-hero" [class.kit-debito-hero--warn]="kitDebitoTemRessalva(r)" [class.kit-debito-hero--ok]="!kitDebitoTemRessalva(r)">
+            <div class="kit-debito-hero-icon">
+              <i class="pi" [ngClass]="kitDebitoTemRessalva(r) ? 'pi-exclamation-triangle' : 'pi-check-circle'"></i>
+            </div>
+            <div class="kit-debito-hero-text">
+              <p class="kit-debito-kicker">Baixa automática · Kit FCU</p>
+              <h3>{{
+                !r.sucesso || !kitDebitoEfetivouBaixa(r)
+                  ? 'Débito não efetuado'
+                  : (kitDebitoTemRessalva(r) ? 'Débito concluído com ressalvas' : 'Débito concluído com sucesso')
+              }}</h3>
+              <p class="kit-debito-msg">{{ r.mensagem || 'Operação finalizada.' }}</p>
+            </div>
+          </div>
+
+          <div class="kit-debito-kpis">
+            <div class="kit-debito-kpi">
+              <span class="v">{{ r.quantidadeItensDebitadosTotal || 0 }}</span>
+              <span class="l">Integrais</span>
+            </div>
+            <div class="kit-debito-kpi">
+              <span class="v">{{ r.quantidadeItensParciais || 0 }}</span>
+              <span class="l">Parciais</span>
+            </div>
+            <div class="kit-debito-kpi">
+              <span class="v">{{ r.quantidadeItensSemEstoque || 0 }}</span>
+              <span class="l">Sem estoque</span>
+            </div>
+            <div class="kit-debito-kpi">
+              <span class="v">{{ r.quantidadeItensJaDebitados || 0 }}</span>
+              <span class="l">Já debitados</span>
+            </div>
+          </div>
+
+          <div class="kit-debito-list" *ngIf="r.itens?.length; else kitDebitoVazio">
+            <div class="kit-debito-item" *ngFor="let it of r.itens" [attr.data-status]="it.status">
+              <div class="kit-debito-item-main">
+                <strong>{{ it.productPn || '—' }}</strong>
+                <span class="kit-debito-item-name">{{ it.productName || 'Produto' }}</span>
+              </div>
+              <div class="kit-debito-item-meta">
+                <span>Solic. {{ it.quantidadeSolicitada }}</span>
+                <span>Deb. {{ it.quantidadeDebitada }}</span>
+                <span *ngIf="it.quantidadePendente > 0">Pend. {{ it.quantidadePendente }}</span>
+              </div>
+              <p-tag
+                [value]="it.statusLabel || it.status || '—'"
+                [severity]="kitDebitoStatusSeverity(it)">
+              </p-tag>
+            </div>
+          </div>
+          <ng-template #kitDebitoVazio>
+            <div class="kit-debito-empty">Nenhum produto processado nesta operação.</div>
+          </ng-template>
+
+          <div class="kit-debito-actions">
+            <button pButton type="button" label="Fechar" icon="pi pi-times"
+                    class="p-button-outlined" (click)="fecharKitDebitoResultado()"></button>
+          </div>
+        </div>
+      </p-dialog>
+
+      <!-- Acima do modal da OS (appendTo=body); senão o confirm fica atrás do overlay. -->
+      <p-confirmDialog appendTo="body" [baseZIndex]="12000" styleClass="os-confirm-dialog"></p-confirmDialog>
+
     </div>
   `,
   styleUrls: ['./os-list.component.scss', '../shared/styles/list-styles.scss']
@@ -1745,6 +1850,28 @@ export class OSListComponent implements OnInit, OnDestroy {
   // Tipo Serviço Options - carregado do backend
   tipoServicoOptions: TipoServico[] = [];
 
+  get tipoSelecionadoId(): number | null {
+    const id = this.osForm?.get('tipoServicoId')?.value;
+    return id == null ? null : Number(id);
+  }
+
+  get tiposServicoDoFabricante() {
+    const fabricanteId = this.osForm?.get('fabricanteId')?.value;
+    return opcoesTipoServicoOs(this.tipoServicoOptions, fabricanteId == null ? null : Number(fabricanteId),
+      this.tipoSelecionadoId);
+  }
+
+  get usandoChecklistSalvo(): boolean {
+    return this.tipoSelecionadoId != null && this.tipoSelecionadoId === this.currentOS?.tipoServicoId &&
+      this.currentOS.checklistInspecao != null;
+  }
+
+  get checklistTipoSelecionado() {
+    if (this.usandoChecklistSalvo) return this.currentOS?.checklistInspecao ?? [];
+    return this.tipoServicoOptions.find(tipo => tipo.id === this.tipoSelecionadoId)?.checklistObrigatorio ?? [];
+  }
+
+
   // Fabricante Options - carregado do backend para o select
   fabricanteOptions: { id: number; nome: string }[] = [];
 
@@ -1767,6 +1894,11 @@ export class OSListComponent implements OnInit, OnDestroy {
   kitDeficitOs: any = null;
   kitDeficitItens: KitFcuDeficitItem[] = [];
   loadingKitDeficit = false;
+  showKitDebitoResultadoModal = false;
+  kitDebitoResultado: KitFcuDebitoResultado | null = null;
+  debitandoKitEstoque = false;
+  private kitDeficitTripleClick = { count: 0, osId: null as number | null, lastAt: 0 };
+  private kitDeficitClickTimer: ReturnType<typeof setTimeout> | null = null;
 
   get trocasItemsForSelector(): PropostaItem[] {
     return this.trocasItems;
@@ -1774,6 +1906,186 @@ export class OSListComponent implements OnInit, OnDestroy {
 
   podeMarcarPagoTrocasOs(): boolean {
     return this.authService.podeMarcarPagoTrocasOs();
+  }
+
+  get podeControlarDebitoEstoqueOs(): boolean {
+    return this.authService.podeControlarDebitoEstoqueOs();
+  }
+
+  /**
+   * Confirma desmarcar "Não atualizar Estoque": o débito passa a ocorrer
+   * (na OS já salva, executa imediatamente; na abertura, no save).
+   */
+  onNaoAtualizarEstoqueChange(event: { checked?: boolean } | any): void {
+    const checked = event?.checked === true;
+    if (checked) {
+      return;
+    }
+    // Reverte até a confirmação (evita desmarcar sem o usuário aceitar o impacto)
+    this.osForm.get('naoAtualizarEstoque')?.setValue(true, { emitEvent: false });
+    const fcuId = this.resolverFcuIdAtual();
+    if (!fcuId) {
+      this.messageService.add({
+        severity: 'warn',
+        summary: 'FCU obrigatório',
+        detail: 'Selecione o Produto Aeronáutico (FCU) antes de autorizar o débito do kit no estoque.',
+        life: 6000
+      });
+      return;
+    }
+    this.confirmationService.confirm({
+      header: 'Confirmar débito no estoque',
+      message:
+        'Ao desmarcar “Não atualizar Estoque”, o sistema irá debitar automaticamente os produtos do kit do PN/FCU no estoque.\n\n' +
+        'Essa operação reduz saldos disponíveis e pode registrar déficit se houver falta.\n\n' +
+        'Deseja continuar e autorizar o débito?',
+      icon: 'pi pi-exclamation-triangle',
+      acceptLabel: 'Sim, debitar estoque',
+      rejectLabel: 'Cancelar',
+      acceptButtonStyleClass: 'p-button-warning',
+      rejectButtonStyleClass: 'p-button-text',
+      accept: () => {
+        this.prepararEExecutarDebitoKitEstoque(fcuId);
+      }
+    });
+  }
+
+  /** FCU selecionado no form ou já gravado na OS aberta. */
+  private resolverFcuIdAtual(): number | null {
+    const formFcu = this.osForm?.get('fcuId')?.value;
+    if (formFcu != null && Number(formFcu) > 0) {
+      return Number(formFcu);
+    }
+    const os: any = this.currentOS;
+    const fromOs = os?.idFcuId ?? os?.idFcu ?? os?.fcuId ?? os?.fcu?.id ?? null;
+    return fromOs != null && Number(fromOs) > 0 ? Number(fromOs) : null;
+  }
+
+  /**
+   * Confere se o FCU tem kit associado; só então autoriza e debita.
+   * Evita “sucesso” sem movimentação quando o FCU ainda não tem produtos no kit.
+   */
+  private prepararEExecutarDebitoKitEstoque(fcuId: number): void {
+    this.debitandoKitEstoque = true;
+    this.associacaoFcuService.getByFcuId(fcuId).subscribe({
+      next: (assocs) => {
+        if (!assocs || assocs.length === 0) {
+          this.debitandoKitEstoque = false;
+          this.osForm.get('naoAtualizarEstoque')?.setValue(true, { emitEvent: false });
+          this.messageService.add({
+            severity: 'error',
+            summary: 'Kit FCU sem produtos',
+            detail:
+              'Este Produto Aeronáutico não possui produtos associados. Cadastre o kit do FCU antes de debitar o estoque — nenhuma movimentação será gerada.',
+            life: 9000
+          });
+          return;
+        }
+        this.osForm.get('naoAtualizarEstoque')?.setValue(false, { emitEvent: false });
+        const osId = this.currentOS?.id;
+        if (osId) {
+          this.executarDebitoKitEstoque(osId);
+        } else {
+          this.debitandoKitEstoque = false;
+          this.messageService.add({
+            severity: 'info',
+            summary: 'Débito autorizado',
+            detail: 'O kit será debitado automaticamente ao salvar a abertura desta OS.',
+            life: 5000
+          });
+        }
+      },
+      error: () => {
+        this.debitandoKitEstoque = false;
+        this.osForm.get('naoAtualizarEstoque')?.setValue(true, { emitEvent: false });
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Falha ao validar kit',
+          detail: 'Não foi possível verificar os produtos associados ao FCU.',
+          life: 7000
+        });
+      }
+    });
+  }
+
+  private executarDebitoKitEstoque(osId: number): void {
+    this.debitandoKitEstoque = true;
+    this.api.debitarKitEstoque(osId).subscribe({
+      next: (resultado) => {
+        this.debitandoKitEstoque = false;
+        const debitouDeFato = this.kitDebitoEfetivouBaixa(resultado);
+        if (!resultado?.sucesso || !debitouDeFato) {
+          this.osForm.get('naoAtualizarEstoque')?.setValue(true, { emitEvent: false });
+          if (!resultado?.sucesso) {
+            this.messageService.add({
+              severity: 'warn',
+              summary: 'Débito não efetuado',
+              detail: resultado?.mensagem || 'Nenhuma movimentação foi registrada no estoque.',
+              life: 8000
+            });
+          }
+        } else {
+          this.osForm.get('naoAtualizarEstoque')?.setValue(false, { emitEvent: false });
+        }
+        this.abrirKitDebitoResultado(resultado);
+        this.reload();
+      },
+      error: (err) => {
+        this.debitandoKitEstoque = false;
+        this.osForm.get('naoAtualizarEstoque')?.setValue(true, { emitEvent: false });
+        const msg = err?.error?.message || 'Não foi possível debitar o kit FCU no estoque.';
+        this.messageService.add({
+          severity: 'error',
+          summary: 'Falha no débito',
+          detail: msg,
+          life: 7000
+        });
+      }
+    });
+  }
+
+  /** True se houve baixa nova ou a linha já estava integralmente debitada (movimentação existe). */
+  kitDebitoEfetivouBaixa(r: KitFcuDebitoResultado | null | undefined): boolean {
+    if (!r) return false;
+    const novos = (r.quantidadeItensDebitadosTotal || 0) + (r.quantidadeItensParciais || 0);
+    const ja = r.quantidadeItensJaDebitados || 0;
+    return novos > 0 || ja > 0;
+  }
+
+  abrirKitDebitoResultado(resultado: KitFcuDebitoResultado | null | undefined): void {
+    if (!resultado) {
+      return;
+    }
+    this.kitDebitoResultado = resultado;
+    this.showKitDebitoResultadoModal = true;
+  }
+
+  fecharKitDebitoResultado(): void {
+    this.showKitDebitoResultadoModal = false;
+    this.kitDebitoResultado = null;
+  }
+
+  kitDebitoTemRessalva(r: KitFcuDebitoResultado | null): boolean {
+    if (!r) return false;
+    return (r.quantidadeItensParciais || 0) > 0
+      || (r.quantidadeItensSemEstoque || 0) > 0
+      || r.sucesso === false
+      || !this.kitDebitoEfetivouBaixa(r);
+  }
+
+  kitDebitoStatusSeverity(it: KitFcuDebitoItem): 'success' | 'warn' | 'danger' | 'info' | 'secondary' {
+    switch (it?.status) {
+      case 'DEBITADO_TOTAL':
+        return 'success';
+      case 'DEBITADO_PARCIAL':
+        return 'warn';
+      case 'SEM_ESTOQUE':
+        return 'danger';
+      case 'JA_DEBITADO_ANTERIORMENTE':
+        return 'info';
+      default:
+        return 'secondary';
+    }
   }
 
   /** Mecânico/outros: só remove linha se pagamento ainda não foi definido (pendente). Suprimento/Admin/Diretor: sempre em edição. */
@@ -3825,7 +4137,7 @@ export class OSListComponent implements OnInit, OnDestroy {
 
     if (this.isEditing && this.currentOS?.id) {
       this.api.update(this.currentOS.id, formValue).subscribe({
-        next: () => {
+        next: (updatedOS) => {
           this.saving = false;
           this.closeOSModal();
           this.reload();
@@ -3836,6 +4148,7 @@ export class OSListComponent implements OnInit, OnDestroy {
             { files: arquivosLabel, deficit: ressalvaDeficit },
             ressalvaDeficit ? 8000 : 3000
           );
+          this.abrirKitDebitoResultado(updatedOS?.kitDebitoResultado);
         },
         error: (error) => {
           this.saving = false;
@@ -3861,6 +4174,7 @@ export class OSListComponent implements OnInit, OnDestroy {
             },
             ressalvaDeficit ? 8000 : 3000
           );
+          this.abrirKitDebitoResultado(createdOS?.kitDebitoResultado);
           setTimeout(() => {
             this.closeOSModal();
             this.reload();

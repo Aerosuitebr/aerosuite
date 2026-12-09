@@ -17,7 +17,7 @@ public class LgpdProcessingScheduler {
     @ConfigProperty(name = "aero.suite.lgpd.processing.enabled", defaultValue = "true")
     boolean enabled;
 
-    @Scheduled(every = "30s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP)
+    @Scheduled(every = "30s", concurrentExecution = Scheduled.ConcurrentExecution.SKIP, skipExecutionIf = com.aerosuite.config.InactiveRelease.class)
     void tick() {
         if (!enabled) {
             return;

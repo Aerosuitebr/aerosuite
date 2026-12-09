@@ -718,7 +718,7 @@ public class AeroStudioService {
     }
 
     private List<String> topServicos() {
-        List<TipoServico> list = TipoServico.list("isActive = true order by nome");
+        List<TipoServico> list = TipoServico.ativosVisiveis();
         List<String> names = new ArrayList<>();
         int n = 0;
         for (TipoServico ts : list) {

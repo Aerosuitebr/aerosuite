@@ -251,6 +251,27 @@ export interface EntradaEstoque {
   observacoes?: string;
 }
 
+export interface LinhaRecebimentoInvoice {
+  pn: string;
+  quantidade: number | null;
+  linhaInvoice: number | null;
+  serial: string | null;
+  localizacao: string | null;
+}
+
+export interface RevisaoRecebimentoInvoice {
+  entrada: LinhaRecebimentoInvoice;
+  itemInvoiceId: number | null;
+  linhaInvoice: number | null;
+  pendente: number | null;
+  problemas: string[];
+}
+
+export interface RecebimentoInvoice {
+  requisicaoId: string;
+  linhas: LinhaRecebimentoInvoice[];
+}
+
 export interface SaidaRegrasCustomizadas {
   validacaoExtra: boolean;
   motivoMinLength: number;
@@ -303,6 +324,81 @@ export interface MovimentacaoEstoque {
   origemSaida?: string;
   idProdutoCatalogo?: number;
   chaveIdempotencia?: string;
+}
+
+export interface KitDebitoGrupoItem {
+  movimentacaoId?: number;
+  itemEstoqueId?: number;
+  itemCodigoRastreio?: string;
+  partNumber?: string;
+  produtoNome?: string;
+  produtoCatalogoId?: number;
+  quantidade?: number;
+  chaveIdempotencia?: string;
+  motivo?: string;
+  usuarioNome?: string;
+  dataMovimentacao?: string;
+  jaEstornado?: boolean;
+  movimentacaoEstornoId?: number;
+}
+
+export interface KitDebitoGrupoDetalhe {
+  movimentacaoOrigemId?: number;
+  osId?: number;
+  idOs?: number;
+  clienteNome?: string;
+  dtAberturaOs?: string;
+  fcuId?: number;
+  fcuPn?: string;
+  fcuCodigo?: string;
+  fcuDescricao?: string;
+  fcuModelo?: string;
+  origemSaida?: string;
+  motivoResumo?: string;
+  dataDebito?: string;
+  usuarioDebitoNome?: string;
+  quantidadeItens?: number;
+  quantidadeTotal?: number;
+  quantidadeItensPendentesEstorno?: number;
+  quantidadeItensJaEstornados?: number;
+  podeEstornar?: boolean;
+  jaEstornadoIntegralmente?: boolean;
+  mensagem?: string;
+  itens?: KitDebitoGrupoItem[];
+}
+
+export interface EstornarKitDebitoResultado {
+  sucesso?: boolean;
+  mensagem?: string;
+  osId?: number;
+  fcuId?: number;
+  auditoriaId?: number;
+  quantidadeItensEstornados?: number;
+  quantidadeTotalEstornada?: number;
+  itens?: KitDebitoGrupoItem[];
+}
+
+/** Linha accordion da listagem agrupada de movimentações. */
+export interface MovimentacaoGrupo {
+  tipoGrupo?: 'KIT_FCU' | 'UNITARIO' | string;
+  chaveGrupo?: string;
+  osId?: number;
+  idOs?: number;
+  clienteNome?: string;
+  fcuId?: number;
+  fcuPn?: string;
+  fcuDescricao?: string;
+  fcuModelo?: string;
+  tipoMovimentacao?: string;
+  origemSaida?: string;
+  motivo?: string;
+  usuarioNome?: string;
+  dataMovimentacao?: string;
+  quantidadeItens?: number;
+  quantidadeTotal?: number;
+  movimentacaoAmostraId?: number;
+  expandivel?: boolean;
+  itens?: MovimentacaoEstoque[];
 }
 
 /** Linhas do relatório GET /estoque/rastreio/saidas-automaticas */
@@ -437,6 +533,15 @@ export class EstoqueService {
 
   buscarInvoice(id: number): Observable<Invoice> {
     return this.http.get<Invoice>(`${this.base}/invoices/${id}`);
+  }
+
+  revisarRecebimentoInvoice(id: number, pedido: RecebimentoInvoice) {
+    return this.http.post<RevisaoRecebimentoInvoice[]>(`${this.base}/invoices/${id}/recebimento/preview`, pedido);
+  }
+
+  receberInvoice(id: number, pedido: RecebimentoInvoice) {
+    return this.http.post<{ registradas: number; revisao: RevisaoRecebimentoInvoice[] }>(
+      `${this.base}/invoices/${id}/recebimento`, pedido);
   }
 
   criarInvoice(invoice: Invoice): Observable<Invoice> {
@@ -657,6 +762,40 @@ export class EstoqueService {
     if (params?.dataInicio) httpParams = httpParams.set('dataInicio', params.dataInicio);
     if (params?.dataFim) httpParams = httpParams.set('dataFim', params.dataFim);
     return this.http.get<PageResponse<MovimentacaoEstoque>>(`${this.base}/movimentacoes`, { params: httpParams });
+  }
+
+  /** Listagem accordion: kit FCU agrupado por OS + demais unitários. */
+  listarMovimentacoesAgrupadas(params?: {
+    page?: number;
+    size?: number;
+    itemId?: number;
+    tipo?: string;
+    partNumber?: string;
+    dataInicio?: string;
+    dataFim?: string;
+  }): Observable<PageResponse<MovimentacaoGrupo>> {
+    let httpParams = new HttpParams();
+    if (params?.page !== undefined) httpParams = httpParams.set('page', params.page.toString());
+    if (params?.size !== undefined) httpParams = httpParams.set('size', params.size.toString());
+    if (params?.itemId) httpParams = httpParams.set('itemId', params.itemId.toString());
+    if (params?.tipo) httpParams = httpParams.set('tipo', params.tipo);
+    if (params?.partNumber?.trim()) httpParams = httpParams.set('partNumber', params.partNumber.trim());
+    if (params?.dataInicio) httpParams = httpParams.set('dataInicio', params.dataInicio);
+    if (params?.dataFim) httpParams = httpParams.set('dataFim', params.dataFim);
+    return this.http.get<PageResponse<MovimentacaoGrupo>>(`${this.base}/movimentacoes/agrupadas`, { params: httpParams });
+  }
+
+  /** Detalhe do grupo de débito kit FCU a partir de uma movimentação. */
+  obterGrupoDebitoKit(movimentacaoId: number): Observable<KitDebitoGrupoDetalhe> {
+    return this.http.get<KitDebitoGrupoDetalhe>(`${this.base}/movimentacoes/${movimentacaoId}/grupo-debito-kit`);
+  }
+
+  /** Estorna o débito de kit FCU da OS (devolve saldo + auditoria). */
+  estornarDebitoKitOs(osId: number, motivo: string): Observable<EstornarKitDebitoResultado> {
+    return this.http.post<EstornarKitDebitoResultado>(
+      `${this.base}/movimentacoes/kit-os/${osId}/estornar`,
+      { motivo }
+    );
   }
 
   /** Relatório de saídas automáticas (kit FCU na OS e trocas eventuais pagas). */

@@ -86,6 +86,7 @@ public class BackupConfigService {
     // Monitor contínuo que verifica a cada 3 minutos se é hora de executar backup
     private void startBackupMonitor() {
         Runnable monitorTask = () -> {
+            if (com.aerosuite.config.InactiveRelease.inactive()) return;
             try {
                 BackupConfigDto config = backupJdbcRepository.findActiveConfig().orElse(null);
                 if (config == null) {
