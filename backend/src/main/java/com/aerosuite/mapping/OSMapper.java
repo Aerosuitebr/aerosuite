@@ -118,6 +118,7 @@ public abstract class OSMapper {
     @Mapping(target = "jaEditada", ignore = true)
     @Mapping(target = "tipoServicoCatalogoId", ignore = true)
     @Mapping(target = "checklistInspecao", ignore = true)
+    @Mapping(target = "servicosComplementares", ignore = true)
     @Mapping(target = "panesPiloto", ignore = true)
     @Mapping(target = "panesMecanico", ignore = true)
     public abstract OS toEntity(OSDto dto);
@@ -218,6 +219,7 @@ public abstract class OSMapper {
     @Mapping(target = "jaEditada", ignore = true)
     @Mapping(target = "tipoServicoCatalogoId", ignore = true)
     @Mapping(target = "checklistInspecao", ignore = true)
+    @Mapping(target = "servicosComplementares", ignore = true)
     @Mapping(target = "panesPiloto", ignore = true)
     @Mapping(target = "panesMecanico", ignore = true)
     public abstract void updateEntityFromDto(OSDto dto, @MappingTarget OS entity);

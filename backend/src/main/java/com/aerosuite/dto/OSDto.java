@@ -6,6 +6,7 @@ import java.util.List;
 
 public class OSDto {
     public com.aerosuite.domain.ItemInspecao[] checklistInspecao;
+    public ServicoComplementarOsDto[] servicosComplementares;
     public String panesPiloto;
     public String panesMecanico;
     public Boolean naoAtualizarEstoque;

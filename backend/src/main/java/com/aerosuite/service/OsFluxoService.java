@@ -155,6 +155,7 @@ public class OsFluxoService {
         rs=registros(os.id);
         if (aberto(rs) == null && proxima(rs) == null && !rs.isEmpty()) {
             OsChecklistInspecao.exigirConcluido(os);
+            OsServicosComplementares.exigirAtendidos(os);
             rs.get(rs.size()-1).conclusaoFluxo = true;
         }
         return map("sucesso",true,"acao",acao,"mensagem","Leitura registrada com sucesso.","os",resumoOs(os,rs),"etapa",e,"registro",registroDto(r),
@@ -234,7 +235,10 @@ public class OsFluxoService {
     public Map<String,Object> ajustar(Long id,AjusteRequest req) {
         OS os = bloquear(id);
         Map<String, Object> previsao = simular(id, req);
-        if ("CONCLUIDO".equals(previsao.get("situacaoFinal"))) OsChecklistInspecao.exigirConcluido(os);
+        if ("CONCLUIDO".equals(previsao.get("situacaoFinal"))) {
+            OsChecklistInspecao.exigirConcluido(os);
+            OsServicosComplementares.exigirAtendidos(os);
+        }
         motivo(req.motivo);List<OsFluxoRegistro> rs=registros(id);
         rs.forEach(r->anular(r,req.motivo));
         if(!"ZERAR".equals(req.tipo)) {

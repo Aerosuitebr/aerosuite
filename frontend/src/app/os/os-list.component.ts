@@ -1,6 +1,8 @@
 import { Component, OnInit, OnDestroy, inject, ChangeDetectorRef, HostListener } from '@angular/core';
 import { OsExecucaoComponent } from './os-execucao.component';
 import { OsChecklistInspecaoComponent } from './os-checklist-inspecao.component';
+import { OsServicosComplementaresComponent } from './os-servicos-complementares.component';
+import { ServicoComplementarOs } from '../core/servicos-complementares.service';
 import { OsEtiquetaDialogComponent, EtiquetaOs } from './fluxo/os-etiqueta-dialog.component';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
@@ -71,6 +73,7 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
   imports: [
     OsExecucaoComponent,
     OsChecklistInspecaoComponent,
+    OsServicosComplementaresComponent,
     OsEtiquetaDialogComponent,
     ListTableScrollDirective,
     CommonModule,
@@ -755,7 +758,7 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
                     formControlName="dataConclusaoServ"
                     type="date"
                     class="form-input"
-                    [readonly]="isReadOnly">
+                    [readonly]="isReadOnly || conclusaoBloqueada('dataConclusaoServ')">
                 </div>
 
                 <div class="form-field">
@@ -801,8 +804,9 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
                     formControlName="dataFechamento"
                     type="date"
                     class="form-input"
-                    [readonly]="isReadOnly">
+                    [readonly]="isReadOnly || conclusaoBloqueada('dataFechamento')">
                 </div>
+                <p class="conclusao-bloqueada" *ngIf="pendenciasOperacionais">{{ mensagemConclusaoBloqueada() | translate }}</p>
               </div>
             </p-accordionTab>
 
@@ -1164,6 +1168,12 @@ import { createStaleRequestGuard, resolveLazyPageRequest, type LazyLoadEvent } f
               </div>
             </p-accordionTab>
           </p-accordion>
+          <app-os-servicos-complementares
+            *ngIf="showOSModal"
+            [selecionados]="osForm.get('servicosComplementares')?.value"
+            [somenteLeitura]="isReadOnly || registroEncerrado || !!osForm.get('servicosComplementares')?.disabled"
+            (selecionadosChange)="alterarServicosComplementares($event)">
+          </app-os-servicos-complementares>
 
           <div class="form-actions">
             <button
@@ -1871,6 +1881,40 @@ export class OSListComponent implements OnInit, OnDestroy {
     return this.tipoServicoOptions.find(tipo => tipo.id === this.tipoSelecionadoId)?.checklistObrigatorio ?? [];
   }
 
+  get pendenciasOperacionais(): boolean {
+    return this.checklistPendenteConclusao || this.complementaresPendentesConclusao;
+  }
+
+  get checklistPendenteConclusao(): boolean {
+    return this.checklistTipoSelecionado.some(item => !('concluidoEm' in item && item.concluidoEm));
+  }
+
+  get complementaresPendentesConclusao(): boolean {
+    const campo = this.osForm?.get('servicosComplementares');
+    const selecionados: ServicoComplementarOs[] = campo?.enabled && campo.dirty
+      ? (campo.value ?? [])
+      : (this.currentOS?.servicosComplementares ?? []);
+    const atendidos = new Set(
+      (this.currentOS?.servicosComplementares ?? [])
+        .filter(item => !!item.concluidoEm)
+        .map(item => item.servicoId)
+    );
+    return selecionados.some(item => item?.servicoId != null && !atendidos.has(item.servicoId));
+  }
+
+  mensagemConclusaoBloqueada(): string {
+    if (this.checklistPendenteConclusao && this.complementaresPendentesConclusao) return 'os.form.conclusao.bloqueada';
+    return this.checklistPendenteConclusao
+      ? 'os.form.conclusao.bloqueadaChecklist'
+      : 'os.form.conclusao.bloqueadaComplementares';
+  }
+
+  conclusaoBloqueada(campo: 'dataConclusaoServ' | 'dataFechamento'): boolean {
+    if (!this.pendenciasOperacionais) return false;
+    const atual = campo === 'dataConclusaoServ' ? this.currentOS?.dataConclusaoServ : this.currentOS?.dataFechamento;
+    return !atual;
+  }
+
 
   // Fabricante Options - carregado do backend para o select
   fabricanteOptions: { id: number; nome: string }[] = [];
@@ -2168,6 +2212,7 @@ export class OSListComponent implements OnInit, OnDestroy {
       clienteNome: [''],
       dataConclusaoServ: [''],
       dataFechamento: [''],
+      servicosComplementares: [null],
       dataRevManual: [''],
       dtAbertura: [''],
       fabricanteId: [null, [Validators.min(0)]],
@@ -2691,8 +2736,10 @@ export class OSListComponent implements OnInit, OnDestroy {
       modelo: '',
       nome: '',
       fileNames: [],
-      solicitacaoTrocasComentario: ''
+      solicitacaoTrocasComentario: '',
+      servicosComplementares: null
     });
+    this.osForm.get('servicosComplementares')?.markAsPristine();
     this.trocasItems = [];
     this.tarefasDadosTecnicos = [];
     this.selectedFiles = [];
@@ -2758,8 +2805,10 @@ export class OSListComponent implements OnInit, OnDestroy {
       pn: os.partNumber || os.fcuPn || '',
       modelo: '',
       nome: '',
-      fileNames: []
+      fileNames: [],
+      servicosComplementares: os.servicosComplementares ?? null
     });
+    this.osForm.get('servicosComplementares')?.markAsPristine();
     
     // Atualizar currentOS com os arquivos associados se houver
     if (os.files) {
@@ -2866,6 +2915,8 @@ export class OSListComponent implements OnInit, OnDestroy {
       this.loadBlingFluxoForOs(os.id);
       this.api.getById(os.id).subscribe({
         next: (full) => {
+          if (this.currentOS?.id !== full.id) return;
+          if (!this.osForm.get('servicosComplementares')?.dirty) this.carregarSelecaoComplementar(full);
           this.currentOS = full as any;
           this.syncRegistroEncerrado(this.currentOS);
           this.mapTrocasFromOs(full);
@@ -3335,8 +3386,10 @@ export class OSListComponent implements OnInit, OnDestroy {
       pn: os.partNumber || os.fcuPn || '',
       modelo: '',
       nome: '',
-      fileNames: []
+      fileNames: [],
+      servicosComplementares: os.servicosComplementares ?? null
     });
+    this.osForm.get('servicosComplementares')?.markAsPristine();
     this.mapTrocasFromOs(os);
     this.tarefasDadosTecnicos = Array.isArray(os.tarefasDadosTecnicos) ? [...os.tarefasDadosTecnicos] : [];
     
@@ -3957,14 +4010,30 @@ export class OSListComponent implements OnInit, OnDestroy {
     }, 800); // Duração da animação
   }
 
+  private carregarSelecaoComplementar(os: OS): void {
+    this.osForm.get('servicosComplementares')?.reset(os.servicosComplementares ?? null, { emitEvent: false });
+  }
+
+  alterarServicosComplementares(selecao: ServicoComplementarOs[]): void {
+    const campo = this.osForm.get('servicosComplementares');
+    if (!campo?.enabled || this.isReadOnly || this.registroEncerrado) return;
+    campo.setValue(selecao);
+    campo.markAsDirty();
+  }
+
   saveOS() {
     if (this.osForm.invalid) {
       this.osForm.markAllAsTouched();
       return;
     }
 
-    this.saving = true;
     const formValue = this.buildSavePayloadFromForm();
+    if (this.bloqueiaConclusao(formValue)) {
+      this.toast('warn', 'os.list.toast.summary.warn', this.mensagemConclusaoBloqueada());
+      return;
+    }
+
+    this.saving = true;
 
     // Verifica déficit do kit FCU ANTES de salvar quando há FCU novo na OS.
     // Quando há déficit, abre confirmação informativa para o usuário decidir
@@ -3998,8 +4067,17 @@ export class OSListComponent implements OnInit, OnDestroy {
    * Constrói o payload do form aplicando todas as transformações esperadas pelo backend
    * (datas vazias → null, renome de fcuId → idFcuId, remoção de campos auxiliares, etc.).
    */
+  private bloqueiaConclusao(formValue: { dataConclusaoServ?: string | null; dataFechamento?: string | null }): boolean {
+    const novaConclusao = !!formValue.dataConclusaoServ && !this.currentOS?.dataConclusaoServ;
+    const novoFechamento = !!formValue.dataFechamento && !this.currentOS?.dataFechamento;
+    return (novaConclusao || novoFechamento) && this.pendenciasOperacionais;
+  }
+
   private buildSavePayloadFromForm(): any {
     const formValue = { ...this.osForm.getRawValue() };
+    if (!this.osForm.get('servicosComplementares')?.dirty || this.osForm.get('servicosComplementares')?.disabled) {
+      delete formValue.servicosComplementares;
+    }
     formValue.partNumber = String(formValue.pn || '').trim() || null;
 
     // Remover idOs do payload - será gerado pelo backend

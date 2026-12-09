@@ -1,17 +1,18 @@
 import { Component, inject } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink, RouterLinkActive } from '@angular/router';
+import { TranslatePipe } from '../core/translate.pipe';
 
 @Component({
   selector: 'app-catalogo-servicos-nav',
   standalone: true,
-  imports: [RouterLink, RouterLinkActive],
+  imports: [RouterLink, RouterLinkActive, TranslatePipe],
   template: `
-    <nav aria-label="Catálogos de serviços" [class.complementares]="naRotaComplementares"
+    <nav [attr.aria-label]="'catalogo.nav.aria' | translate" [class.complementares]="naRotaComplementares"
       [class.entrada-animada]="mudouDeCatalogo">
       <a routerLink="/tipos-servico" routerLinkActive="ativo" [routerLinkActiveOptions]="{ exact: true }"
-        ariaCurrentWhenActive="page">Tipos de Serviço</a>
+        ariaCurrentWhenActive="page">{{ 'catalogo.nav.tipos' | translate }}</a>
       <a routerLink="/servicos-complementares" routerLinkActive="ativo" [routerLinkActiveOptions]="{ exact: true }"
-        ariaCurrentWhenActive="page">Serviços Complementares</a>
+        ariaCurrentWhenActive="page">{{ 'catalogo.nav.complementares' | translate }}</a>
     </nav>
   `,
   styles: [`

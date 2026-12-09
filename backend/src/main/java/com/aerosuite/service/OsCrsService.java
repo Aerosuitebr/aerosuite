@@ -106,6 +106,7 @@ public class OsCrsService {
         habilitacaoService.assertHabilitacaoValidaParaCrs(
                 internalUser.getUserId(), internalUser.getPerfilCodigo());
         OsChecklistInspecao.exigirConcluido(os);
+        OsServicosComplementares.exigirAtendidos(os);
         operacaoProntidao.conferir(os.id, "ENTREGA");
         os.crsEmitidoEm = LocalDateTime.now();
         os.crsLiberadoPorUsuarioId =

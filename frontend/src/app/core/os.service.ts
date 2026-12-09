@@ -59,6 +59,7 @@ export interface OSFile {
 
 export interface OS {
   checklistInspecao?: import('./tipos-servico.service').ItemChecklistInspecao[] | null;
+  servicosComplementares?: import('./servicos-complementares.service').ServicoComplementarOs[] | null;
   panesPiloto?: string | null;
   panesMecanico?: string | null;
   naoConformidadesTotal?: number;
@@ -355,6 +356,10 @@ export class OSService {
 
   marcarChecklistInspecao(osId: number, itemId: string, concluido: boolean) {
     return this.http.put<OS>(`${this.base}/${osId}/checklist-inspecao`, { itemId, concluido });
+  }
+
+  marcarServicoComplementar(osId: number, servicoId: number, concluido: boolean) {
+    return this.http.put<OS>(`${this.base}/${osId}/servicos-complementares/atendimento`, { servicoId, concluido });
   }
 
   salvarPanes(osId: number, piloto: string, mecanico: string, pilotoAnterior: string | null, mecanicoAnterior: string | null) {

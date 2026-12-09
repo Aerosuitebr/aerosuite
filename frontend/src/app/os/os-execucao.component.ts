@@ -8,11 +8,12 @@ import { InputTextareaModule } from 'primeng/inputtextarea';
 import { OSService, OS, MecanicoOption } from '../core/os.service';
 import { OsChecklistInspecaoComponent } from './os-checklist-inspecao.component';
 import { AuthService } from '../auth/auth.service';
+import { TranslatePipe } from '../core/translate.pipe';
 import { OsEtiquetaDialogComponent } from './fluxo/os-etiqueta-dialog.component';
 
 @Component({
   selector: 'app-os-execucao', standalone: true,
-  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, DropdownModule, InputTextareaModule, OsEtiquetaDialogComponent, OsChecklistInspecaoComponent],
+  imports: [CommonModule, FormsModule, RouterLink, ButtonModule, DropdownModule, InputTextareaModule, TranslatePipe, OsEtiquetaDialogComponent, OsChecklistInspecaoComponent],
   template: `
     <section class="execucao" *ngIf="os">
       <h3>Execução da ordem de serviço</h3>
@@ -31,6 +32,27 @@ import { OsEtiquetaDialogComponent } from './fluxo/os-etiqueta-dialog.component'
       </div>
       <app-os-checklist-inspecao *ngIf="os.checklistInspecao?.length" modo="execucao" [itens]="os.checklistInspecao"
         [editavel]="!busy && podeEditarInspecao" (marcado)="marcarItem($event)"></app-os-checklist-inspecao>
+      <section class="complementares" *ngIf="os.servicosComplementares?.length" [class.completo]="!pendentesComplementares"
+        aria-labelledby="exec-complementares-titulo">
+        <div class="cabeca">
+          <h4 id="exec-complementares-titulo">{{ 'os.complementares.execucao.titulo' | translate }}</h4>
+          <strong>{{ 'os.complementares.execucao.progresso' | translate:{ atendidos: totalComplementares - pendentesComplementares + '', total: totalComplementares + '' } }}</strong>
+        </div>
+        <p>{{ 'os.complementares.execucao.instrucao' | translate }}</p>
+        <ul>
+          <li *ngFor="let servico of os.servicosComplementares" [class.atendido]="servico.concluidoEm">
+            <label [class.bloqueada]="!podeEditarInspecao || busy">
+              <input type="checkbox" [checked]="!!servico.concluidoEm" [disabled]="!podeEditarInspecao || busy"
+                [attr.aria-label]="servico.nome" (change)="marcarComplementar(servico.servicoId, $any($event.target).checked)">
+              <span>
+                <strong>{{ servico.nome }}</strong>
+                <small *ngIf="servico.observacao">{{ servico.observacao }}</small>
+                <small *ngIf="servico.concluidoEm && servico.concluidoPorNome">{{ 'os.complementares.atendidoPor' | translate:{ nome: servico.concluidoPorNome } }}</small>
+              </span>
+            </label>
+          </li>
+        </ul>
+      </section>
       <section class="inspecao">
         <h4>Panes da aeronave</h4>
         <div class="panes-grid">
@@ -60,13 +82,28 @@ import { OsEtiquetaDialogComponent } from './fluxo/os-etiqueta-dialog.component'
         <button *ngIf="os.statusExecucao === 'EM_ANDAMENTO' || os.statusExecucao === 'PAUSADA'" pButton type="button" label="Finalizar execução" icon="pi pi-check" (click)="executar('finalizar')" [disabled]="busy || pendentes > 0 || panesAlteradas"></button>
       </div>
       <p *ngIf="panesAlteradas && podeEditarInspecao">Salve as alterações nas panes antes de finalizar.</p>
+      <p *ngIf="pendentesChecklist && podeEditarInspecao">{{ 'os.checklist.execucao.aviso' | translate }}</p>
+      <p *ngIf="pendentesComplementares && podeEditarInspecao">{{ 'os.complementares.execucao.aviso' | translate }}</p>
       <p role="status" *ngIf="message">{{ message }}</p>
       <app-os-etiqueta-dialog [(visible)]="etiqueta" [os]="etiquetaOs"></app-os-etiqueta-dialog>
     </section>`,
   styles: [`.execucao{padding:1rem;margin:1rem 0;border:1px solid var(--surface-border);border-radius:12px}.acoes,.atribuicao{display:flex;gap:.75rem;flex-wrap:wrap;align-items:center;margin:1rem 0}label{display:block}textarea{width:100%;margin:.5rem 0;resize:vertical}
     .inspecao{margin:1rem 0;padding:1rem;border:1px solid var(--surface-border);border-radius:12px}
     .inspecao h4{margin:0 0 .75rem}
-    .panes-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:1rem}`]
+    .panes-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:1rem}
+    .complementares{margin:1rem 0;padding:1rem;border:1px solid var(--surface-border);border-radius:12px}
+    .complementares.completo{background:#f0fdf4;border-color:#bbf7d0}
+    .complementares .cabeca{display:flex;justify-content:space-between;gap:.75rem;align-items:center}
+    .complementares h4,.complementares p{margin:0}
+    .complementares p{margin:.35rem 0 .75rem;color:var(--text-color-secondary,#50647d)}
+    .complementares ul{list-style:none;margin:0;padding:0;display:grid;gap:.5rem}
+    .complementares li{border:1px solid var(--surface-border);border-radius:.7rem;background:var(--surface-card,#fff);transition:background-color 200ms ease,border-color 200ms ease}
+    .complementares li.atendido{background:#f0fdf4;border-color:#86efac}
+    .complementares label{display:flex;gap:.75rem;align-items:flex-start;padding:.75rem 1rem}
+    .complementares label:not(.bloqueada){cursor:pointer}
+    .complementares input{width:1.75rem;height:1.75rem;margin-top:.1rem;accent-color:#16a34a;flex:0 0 auto}
+    .complementares strong,.complementares small{display:block;overflow-wrap:anywhere}
+    .complementares small{color:#64748b;font-weight:400;line-height:1.4}`]
 })
 export class OsExecucaoComponent implements OnChanges {
   @Input() osId: number | null = null;
@@ -87,13 +124,24 @@ export class OsExecucaoComponent implements OnChanges {
   panesPiloto = '';
   panesMecanico = '';
 
-  get pendentes() { return this.os?.checklistInspecao?.filter(item => !item.concluidoEm).length ?? 0; }
+  get pendentesChecklist() { return this.os?.checklistInspecao?.filter(item => !item.concluidoEm).length ?? 0; }
+  get totalComplementares() { return this.os?.servicosComplementares?.length ?? 0; }
+  get pendentesComplementares() { return this.os?.servicosComplementares?.filter(item => !item.concluidoEm).length ?? 0; }
+  get pendentes() { return this.pendentesChecklist + this.pendentesComplementares; }
   get podeEditarInspecao() {
     return !!this.os && (this.podeGerir || this.podeExecutar) &&
       !this.os.execucaoFinalizadaEm && !this.os.dataConclusaoServ && !this.os.dataFechamento;
   }
   get panesAlteradas() {
     return this.panesPiloto !== (this.os?.panesPiloto ?? '') || this.panesMecanico !== (this.os?.panesMecanico ?? '');
+  }
+
+  marcarComplementar(servicoId: number, concluido: boolean) {
+    if (!this.osId || !this.podeEditarInspecao || this.busy) return;
+    this.busy = true;
+    this.api.marcarServicoComplementar(this.osId, servicoId, concluido).subscribe({
+      next: os => this.concluido(os), error: e => this.erro(e)
+    });
   }
 
   marcarItem({ id, concluido }: { id: string; concluido: boolean }) {

@@ -511,7 +511,8 @@ public class OSService {
         }
         entity.tenantId = TenantConstants.tenantIdOf(currentTenantId());
         OsChecklistInspecao.selecionar(entity, dto.tipoServicoId);
-        if (entity.dataConclusaoServ != null || entity.dataFechamento != null) OsChecklistInspecao.exigirConcluido(entity);
+        OsServicosComplementares.aplicar(entity, dto.servicosComplementares);
+        if (entity.dataConclusaoServ != null || entity.dataFechamento != null) exigirConclusaoOperacional(entity);
         if (entity.idOs == null || entity.idOs == 0) {
             entity.idOs = alocarProximoIdOs(entity.tenantId);
         } else {
@@ -666,8 +667,13 @@ public class OSService {
         ferramentas.exigirOsSemPendencias(os.id);
     }
 
-    private void conferirFechamento(OS os) {
+    private void exigirConclusaoOperacional(OS os) {
         OsChecklistInspecao.exigirConcluido(os);
+        OsServicosComplementares.exigirAtendidos(os);
+    }
+
+    private void conferirFechamento(OS os) {
+        exigirConclusaoOperacional(os);
         conferirFerramentas(os);
         operacaoProntidao.conferir(os.id, "ENTREGA");
     }
@@ -720,9 +726,10 @@ public class OSService {
         boolean novaConclusao = dto.dataConclusaoServ != null && entity.dataConclusaoServ == null;
         mapper.updateEntityFromDto(dto, entity);
         OsChecklistInspecao.selecionar(entity, dto.tipoServicoId != null ? dto.tipoServicoId : entity.tipoServicoCatalogoId);
+        OsServicosComplementares.aplicar(entity, dto.servicosComplementares);
         if (dto.dataFechamento != null) conferirFechamento(entity);
         else if (novaConclusao) {
-            OsChecklistInspecao.exigirConcluido(entity);
+            exigirConclusaoOperacional(entity);
             conferirFerramentas(entity);
         }
         entity.updatedAt = LocalDateTime.now();
@@ -882,6 +889,8 @@ public class OSService {
         copia.tituloAfins = original.tituloAfins;
         copia.boletinsServAfins = original.boletinsServAfins;
         copia.partNumber = original.partNumber;
+        copia.checklistInspecao = original.checklistInspecao;
+        copia.servicosComplementares = original.servicosComplementares;
         copia.solicitacaoTrocasComentario = original.solicitacaoTrocasComentario;
         copia.emailTrocasNaoPagasEnviado = original.emailTrocasNaoPagasEnviado;
         copia.createdAt = original.createdAt;

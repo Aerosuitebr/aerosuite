@@ -16,6 +16,10 @@ public class OsExecucaoResource {
     public OSDto marcarChecklist(@PathParam("id") Long id, OsExecucaoService.MarcacaoChecklist body) {
         return service.marcarChecklist(id, body);
     }
+    @PUT @Path("/{id}/servicos-complementares/atendimento")
+    public OSDto marcarServicoComplementar(@PathParam("id") Long id, OsExecucaoService.MarcacaoServicoComplementar body) {
+        return service.marcarServicoComplementar(id, body);
+    }
     @PUT @Path("/{id}/panes")
     public OSDto salvarPanes(@PathParam("id") Long id, OsExecucaoService.Panes body) {
         return service.salvarPanes(id, body);

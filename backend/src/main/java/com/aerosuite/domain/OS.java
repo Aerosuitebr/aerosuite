@@ -24,6 +24,10 @@ public class OS extends PanacheEntityBase {
     @Column(name = "checklist_inspecao", columnDefinition = "json")
     public ItemInspecao[] checklistInspecao;
 
+    @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.JSON)
+    @Column(name = "servicos_complementares", columnDefinition = "json")
+    public com.aerosuite.dto.ServicoComplementarOsDto[] servicosComplementares;
+
     @Column(name = "panes_piloto", columnDefinition = "TEXT")
     public String panesPiloto;
 

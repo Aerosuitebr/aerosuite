@@ -3,17 +3,17 @@
     <label class="titulo" for="os-complementares-toggle">
       <i class="pi pi-list-check" aria-hidden="true"></i>
       <span>
-        <strong id="os-complementares-titulo">Serviços complementares</strong>
-        <small>{{ somenteLeitura ? 'Serviços vinculados a esta OS.' : 'Inclua serviços adicionais e registre instruções para cada um.' }}</small>
+        <strong id="os-complementares-titulo">{{ 'os.complementares.titulo' | translate }}</strong>
+        <small>{{ (somenteLeitura ? 'os.complementares.subtitulo.leitura' : 'os.complementares.subtitulo.edicao') | translate }}</small>
       </span>
     </label>
     <div class="contadores">
       <span *ngIf="!somenteLeitura && catalogo as disponiveis" class="quantidade">
-        <i class="pi pi-list" aria-hidden="true"></i> {{ disponiveis.length }} {{ disponiveis.length === 1 ? 'disponível' : 'disponíveis' }}
+        <i class="pi pi-list" aria-hidden="true"></i> {{ disponiveis.length }} {{ (disponiveis.length === 1 ? 'os.complementares.disponivel' : 'os.complementares.disponiveis') | translate }}
       </span>
       <span class="quantidade contador-selecao" [class.com-selecao]="!!selecionados?.length" aria-live="polite" aria-atomic="true">
         <i class="pi" [class.pi-check]="!!selecionados?.length" [class.pi-check-circle]="!selecionados?.length" aria-hidden="true"></i>
-        {{ selecionados?.length || 0 }} {{ selecionados?.length === 1 ? 'selecionado' : 'selecionados' }}
+        {{ selecionados?.length || 0 }} {{ ((selecionados?.length || 0) === 1 ? 'os.complementares.selecionado' : 'os.complementares.selecionados') | translate }}
       </span>
       <span *ngIf="comInstrucoes" class="quantidade contador-instrucoes">
         <i class="pi pi-pencil" aria-hidden="true"></i>
@@ -25,11 +25,11 @@
       aria-describedby="os-complementares-ajuda" (change)="alternar($any($event.target).checked)">
     <ng-template #consulta>
       <button type="button" id="os-complementares-toggle" aria-controls="os-complementares-opcoes"
-        [attr.aria-expanded]="aberto" (click)="alternar(!aberto)">{{ aberto ? 'Recolher' : 'Expandir' }}</button>
+        [attr.aria-expanded]="aberto" (click)="alternar(!aberto)">{{ (aberto ? 'os.complementares.recolher' : 'os.complementares.expandir') | translate }}</button>
     </ng-template>
   </div>
   <div class="conteudo" id="os-complementares-opcoes" [hidden]="!aberto">
-    <p id="os-complementares-ajuda" *ngIf="!somenteLeitura">Marque os serviços aplicáveis. Desmarcar a seção remove as seleções ao salvar a OS.</p>
+    <p id="os-complementares-ajuda" *ngIf="!somenteLeitura">{{ 'os.complementares.ajuda' | translate }}</p>
     <details class="resumo" *ngIf="!somenteLeitura && selecionados?.length">
       <summary>{{ 'os.complementares.resumo' | translate:{ total: totalSelecionados } }}</summary>
       <ul>
@@ -40,15 +40,15 @@
       </ul>
     </details>
     <label class="busca" *ngIf="!somenteLeitura && (catalogo?.length || selecionados?.length)">
-      <span>Buscar serviço</span>
-      <input type="search" [value]="busca" (input)="busca = $any($event.target).value" placeholder="Nome ou descrição">
+      <span>{{ 'os.complementares.buscar' | translate }}</span>
+      <input type="search" [value]="busca" (input)="busca = $any($event.target).value" [placeholder]="'os.complementares.buscarPlaceholder' | translate">
     </label>
-    <p *ngIf="carregando" role="status">Carregando catálogo…</p>
+    <p *ngIf="carregando" role="status">{{ 'os.complementares.carregando' | translate }}</p>
     <div *ngIf="erro && !somenteLeitura" role="alert" class="erro">
-      O catálogo não carregou. <button type="button" (click)="carregar()">Tentar novamente</button>
+      {{ 'os.complementares.erroCatalogo' | translate }} <button type="button" (click)="carregar()">{{ 'os.complementares.tentarNovamente' | translate }}</button>
     </div>
     <p *ngIf="!carregando && !erro && opcoes.length === 0" role="status">
-      {{ busca ? 'Nenhum serviço corresponde à busca.' : (somenteLeitura ? 'Nenhum serviço vinculado.' : 'Nenhum serviço complementar ativo no catálogo.') }}
+      {{ (busca ? 'os.complementares.buscaVazia' : (somenteLeitura ? 'os.complementares.nenhumVinculado' : 'os.complementares.catalogoVazio')) | translate }}
     </p>
     <div *ngFor="let grupo of grupos; trackBy: porFinalidade" class="grupo">
       <h4 *ngIf="!somenteLeitura">{{ grupo.nome }}</h4>
@@ -64,7 +64,7 @@
               [id]="'os-complementar-descricao-' + servico.id" appDescricaoTruncada #medida="descricaoTruncada">
               {{ servico.descricao }}
             </small>
-            <small *ngIf="catalogo && !servico.ativo && !somenteLeitura">Indisponível no catálogo</small>
+            <small *ngIf="catalogo && !servico.ativo && !somenteLeitura">{{ 'os.complementares.indisponivel' | translate }}</small>
             <small *ngIf="selecao(servico.id)?.concluidoEm" class="atendido">
               <i class="pi pi-check" aria-hidden="true"></i> {{ 'os.complementares.atendido' | translate }}
             </small>
@@ -73,8 +73,8 @@
         <button *ngIf="medida.possuiCorte() || descricoesExpandidas.has(servico.id)" type="button" class="ver-descricao"
           [attr.aria-controls]="'os-complementar-descricao-' + servico.id"
           [attr.aria-expanded]="descricoesExpandidas.has(servico.id)"
-          [attr.aria-label]="(descricoesExpandidas.has(servico.id) ? 'Ver menos sobre ' : 'Ver mais sobre ') + servico.nome"
-          (click)="alternarDescricao(servico.id)">{{ descricoesExpandidas.has(servico.id) ? 'Ver menos' : 'Ver mais' }}</button>
+          [attr.aria-label]="(descricoesExpandidas.has(servico.id) ? 'os.complementares.verMenosSobre' : 'os.complementares.verMaisSobre') | translate:{ nome: servico.nome }"
+          (click)="alternarDescricao(servico.id)">{{ (descricoesExpandidas.has(servico.id) ? 'os.complementares.verMenos' : 'os.complementares.verMais') | translate }}</button>
         <ng-container *ngIf="selecao(servico.id) as item">
           <button *ngIf="!somenteLeitura && !instrucoesVisiveis(servico.id)" type="button" class="adicionar-instrucoes"
             (click)="abrirInstrucoes(servico.id, $event)">

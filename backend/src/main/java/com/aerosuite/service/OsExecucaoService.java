@@ -2,6 +2,7 @@ package com.aerosuite.service;
 
 import com.aerosuite.domain.*;
 import com.aerosuite.dto.OSDto;
+import com.aerosuite.dto.ServicoComplementarOsDto;
 import com.aerosuite.mapping.OSMapper;
 import com.aerosuite.os.OsRegistroEncerradoGuard;
 import com.aerosuite.security.*;
@@ -22,6 +23,7 @@ public class OsExecucaoService {
     @Inject OSMapper mapper;
     @Inject OsRegistroEncerradoGuard encerrado;
     public record MarcacaoChecklist(String itemId, Boolean concluido) {}
+    public record MarcacaoServicoComplementar(Long servicoId, Boolean concluido) {}
     public record Panes(String piloto, String mecanico, String pilotoAnterior, String mecanicoAnterior) {}
 
     @Transactional
@@ -45,6 +47,22 @@ public class OsExecucaoService {
             return mapper.toDto(os);
         }
         throw new BadRequestException("Item de inspeção inválido.");
+    }
+
+    @Transactional
+    public OSDto marcarServicoComplementar(Long id, MarcacaoServicoComplementar marcacao) {
+        OS os = bloquearInspecao(id);
+        if (marcacao == null || marcacao.servicoId() == null || marcacao.concluido() == null) {
+            throw new BadRequestException("Serviço complementar inválido.");
+        }
+        ServicoComplementarOsDto[] anteriores = os.servicosComplementares;
+        os.servicosComplementares = OsServicosComplementares.atender(anteriores, marcacao.servicoId(), marcacao.concluido(),
+                user.getUserId(), user.getNome(), LocalDateTime.now());
+        if (os.servicosComplementares != anteriores) {
+            evento(os, marcacao.concluido() ? "SERVICO_COMPLEMENTAR_ATENDER" : "SERVICO_COMPLEMENTAR_REABRIR",
+                    String.valueOf(marcacao.servicoId()));
+        }
+        return mapper.toDto(os);
     }
 
     @Transactional
@@ -130,6 +148,7 @@ public class OsExecucaoService {
         if (acao.equals("retomar")) os.execucaoPausadaEm = null;
         if (acao.equals("finalizar")) {
             OsChecklistInspecao.exigirConcluido(os);
+            OsServicosComplementares.exigirAtendidos(os);
             ferramentas.exigirOsSemPendencias(os.id);
             os.execucaoFinalizadaEm = agora;
         }

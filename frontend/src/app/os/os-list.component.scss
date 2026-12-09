@@ -2122,6 +2122,15 @@ $radius-md: 12px;
   margin: 0;
 }
 
+.conclusao-bloqueada {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-radius: 0.75rem;
+  background: #fee2e2;
+  color: #991b1b;
+}
+
 .trocas-table-wrap {
   overflow-x: hidden;
   max-width: 100%;
