@@ -4,6 +4,7 @@ import com.aerosuite.i18n.ApiI18nMessages;
 
 import com.aerosuite.domain.Fabricante;
 import com.aerosuite.domain.ItemInspecao;
+import com.aerosuite.domain.OS;
 import com.aerosuite.domain.TipoServico;
 import jakarta.ws.rs.BadRequestException;
 import com.aerosuite.dto.TipoServicoDto;
@@ -31,6 +32,10 @@ public class TipoServicoService {
     public record SearchResult(List<TipoServicoDto> items, long total) {} 
 
     public SearchResult search(Integer page, Integer size, String sort, String q, Boolean isActive) {
+        return search(page, size, sort, q, isActive, null);
+    }
+
+    private SearchResult search(Integer page, Integer size, String sort, String q, Boolean isActive, Boolean comChecklist) {
         int p = page != null && page >= 0 ? page : 0;
         int s = size != null && size > 0 ? size : 10;
 
@@ -54,6 +59,9 @@ public class TipoServicoService {
         }
 
         if (q != null && !q.isBlank()) { where.add("LOWER(nome) like :q"); params.put("q", "%"+q.toLowerCase()+"%"); }
+        if (comChecklist != null) {
+            where.add(comChecklist ? "checklistObrigatorio is not null" : "checklistObrigatorio is null");
+        }
 
         PanacheQuery<TipoServico> query = TipoServico.find(where.toString(), sortObj, params);
 
@@ -68,9 +76,36 @@ public class TipoServicoService {
         List<TipoServicoDto> items = tipos.stream().map(tipo -> {
             TipoServicoDto dto = mapper.toDto(tipo);
             return new TipoServicoDto(dto.id(), dto.nome(), dto.isActive(), dto.fabricanteId(),
-                    dto.checklistObrigatorio(), nomes.get(dto.fabricanteId()), dto.compartilhado());
+                    dto.checklistObrigatorio(), nomes.get(dto.fabricanteId()), dto.compartilhado(), dto.descricao());
         }).toList();
         return new SearchResult(items, total);
+    }
+
+    public record CatalogoItem(TipoServicoDto tipo, long quantidadeOs) {}
+    public record CatalogoResumo(long todos, long comChecklist, long semChecklist) {}
+    public record Catalogo(List<CatalogoItem> items, long totalElements, int page, int size, CatalogoResumo resumo) {}
+
+    public Catalogo catalogo(int page, int size, String q, Boolean comChecklist) {
+        page = Math.max(0, page);
+        size = Math.max(1, Math.min(size, 100));
+        var lista = search(page, size, "nome,asc", q, true, comChecklist);
+        String tenant = TipoServico.tenantAtual();
+        var parametros = Map.of("tenant", tenant);
+        String ativos = TipoServico.VISIVEL + " and isActive = true";
+        long todos = TipoServico.count(ativos, parametros);
+        long com = TipoServico.count(ativos + " and checklistObrigatorio is not null", parametros);
+        Map<Integer, Long> usos = new HashMap<>();
+        if (!lista.items().isEmpty()) {
+            var ids = lista.items().stream().map(TipoServicoDto::id).toList();
+            OS.getEntityManager().createQuery("""
+                    select os.tipoServicoCatalogoId, count(os.id) from OS os
+                    where os.isActive = true and os.tipoServicoCatalogoId in :ids
+                    group by os.tipoServicoCatalogoId
+                    """, Object[].class).setParameter("ids", ids).getResultList()
+                    .forEach(row -> usos.put((Integer) row[0], (Long) row[1]));
+        }
+        var itens = lista.items().stream().map(tipo -> new CatalogoItem(tipo, usos.getOrDefault(tipo.id(), 0L))).toList();
+        return new Catalogo(itens, lista.total(), page, size, new CatalogoResumo(todos, com, todos - com));
     }
 
     @Transactional
@@ -119,6 +154,11 @@ public class TipoServicoService {
             throw new BadRequestException("Informe o nome do tipo de serviço.");
         }
         tipo.nome = tipo.nome.trim();
+        if (tipo.descricao != null) {
+            tipo.descricao = tipo.descricao.strip();
+            if (tipo.descricao.length() > 500) throw new BadRequestException("Use até 500 caracteres na descrição.");
+            if (tipo.descricao.isEmpty()) tipo.descricao = null;
+        }
         if (tipo.tenantId != null && tipo.nome.length() > 100) throw new BadRequestException("O nome da inspeção deve ter até 100 caracteres.");
         if (dto.fabricanteId() != null) {
             Fabricante fabricante = Fabricante.findById(dto.fabricanteId());

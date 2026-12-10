@@ -49,5 +49,15 @@ class ServicoComplementarFinalidadeTest {
                 .body(Map.of("nome", "Proteção para armazenagem", "ativo", true, "finalidade", finalidade))
                 .post("/api/servicos-complementares").then().statusCode(200)
                 .body("finalidade", is(finalidade));
+
+        given().auth().oauth2(token).contentType("application/json")
+                .body(Map.of("nome", "Tipo do catálogo", "descricao", "Descrição do teste"))
+                .post("/api/tipos-servico").then().statusCode(201)
+                .body("descricao", is("Descrição do teste"));
+
+        given().auth().oauth2(token).queryParam("q", "Tipo do catálogo").queryParam("comChecklist", false)
+                .get("/api/tipos-servico/catalogo").then().statusCode(200)
+                .body("totalElements", is(1), "items[0].tipo.descricao", is("Descrição do teste"),
+                        "items[0].quantidadeOs", is(0));
     }
 }

@@ -1,4 +1,4 @@
-import { afterNextRender, Component, Injector, OnInit, inject } from '@angular/core';
+import { afterNextRender, Component, EventEmitter, Injector, Input, OnInit, Output, inject } from '@angular/core';
 import { CommonModule, DOCUMENT } from '@angular/common';
 import { ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -18,7 +18,7 @@ import { categoriasInspecao, ItemObrigatorio, TipoServicoService } from '../core
   imports: [CommonModule, FormsModule, ButtonModule, InputTextModule, PageHeroComponent],
   template: `
     <div class="as-page cadastro">
-      <app-page-hero variant="sky"
+      <app-page-hero *ngIf="!embutido" variant="sky"
         [kicker]="tipoServicoId ? 'Editar tipo de serviço' : 'Novo tipo de serviço'"
         [title]="nome.trim() || (tipoServicoId ? 'Tipo de serviço' : 'Novo cadastro')"
         [subtitle]="modo === 'checklist' ? 'Tipo com checklist obrigatório' : 'Tipo sem checklist'"
@@ -44,6 +44,9 @@ import { categoriasInspecao, ItemObrigatorio, TipoServicoService } from '../core
             <small id="erro-nome" class="erro" *ngIf="enviado && (!nome.trim() || nome.trim().length > limiteNome)">
               Informe um nome com até {{ limiteNome }} caracteres.
             </small>
+            <label class="campo" for="tipo-descricao">Descrição <small>opcional</small></label>
+            <textarea id="tipo-descricao" name="descricaoTipo" class="entrada" maxlength="500" rows="3"
+              [(ngModel)]="descricao"></textarea>
 
             <fieldset class="modos">
               <legend>Como a OS será executada?</legend>
@@ -313,6 +316,10 @@ import { categoriasInspecao, ItemObrigatorio, TipoServicoService } from '../core
   `]
 })
 export class TipoServicoNewComponent implements OnInit {
+  @Input() embutido = false;
+  @Input() idEdicao?: number;
+  @Output() salvo = new EventEmitter<number>();
+  @Output() fechar = new EventEmitter<void>();
   private readonly injector = inject(Injector);
   private readonly documento = inject(DOCUMENT);
   private readonly router = inject(Router);
@@ -324,6 +331,7 @@ export class TipoServicoNewComponent implements OnInit {
 
   readonly categorias = categoriasInspecao;
   nome = '';
+  descricao = '';
   modo: 'livre' | 'checklist' = 'livre';
   fabricanteId: number | null = null;
   fabricantes: Fabricante[] = [];
@@ -362,7 +370,7 @@ export class TipoServicoNewComponent implements OnInit {
   }
   get alteracoesPendentes() { return this.estadoAtual !== this.estadoInicial; }
   private get estadoAtual() {
-    return JSON.stringify([this.nome.trim(), this.modo,
+    return JSON.stringify([this.nome.trim(), this.descricao.trim(), this.modo,
       this.modo === 'checklist' ? this.fabricanteId : null,
       this.modo === 'checklist' ? this.itens.map(item => [item.categoria, item.descricao.trim()]) : []]);
   }
@@ -381,13 +389,18 @@ export class TipoServicoNewComponent implements OnInit {
   }
 
   ngOnInit() {
-    const id = this.route.snapshot.paramMap.get('id');
-    if (!id) return;
+    const id = this.idEdicao ?? this.route.snapshot.paramMap.get('id');
+    if (!id) {
+      this.estadoInicial = this.estadoAtual;
+      if (this.embutido) this.focar('nome');
+      return;
+    }
     this.tipoServicoId = Number(id);
     this.carregando = true;
     this.api.getById(this.tipoServicoId).subscribe({
       next: tipo => {
         this.nome = tipo.nome ?? '';
+        this.descricao = tipo.descricao ?? '';
         this.compartilhado = !!tipo.compartilhado;
         this.fabricanteId = tipo.fabricanteId ?? null;
         this.fabricanteBloqueado = this.fabricanteId != null;
@@ -397,6 +410,7 @@ export class TipoServicoNewComponent implements OnInit {
         this.estadoInicial = this.estadoAtual;
         this.carregando = false;
         if (this.tinhaChecklist) this.carregarFabricantes();
+        if (this.embutido) this.focar('nome');
       },
       error: () => {
         toastKey(this.mensagens, this.i18n, 'error', 'common.toast.error', 'tiposServico.new.toast.loadError');
@@ -518,16 +532,18 @@ export class TipoServicoNewComponent implements OnInit {
       return;
     }
 
-    const dados = { nome, checklistObrigatorio: comChecklist ? this.itens : [],
+    const dados = { nome, descricao: this.descricao.trim(), checklistObrigatorio: comChecklist ? this.itens : [],
       fabricanteId: comChecklist && !this.fabricanteBloqueado ? this.fabricanteId : null };
     const atualizar = this.tipoServicoId != null && !this.criandoVariante;
     const pedido = atualizar ? this.api.update(this.tipoServicoId!, dados) : this.api.create(dados);
     this.salvando = true;
     pedido.subscribe({
-      next: () => {
+      next: tipo => {
+        this.salvando = false;
         toastKey(this.mensagens, this.i18n, 'success', 'common.toast.success',
           atualizar ? 'tiposServico.new.toast.updateSuccess' : 'tiposServico.new.toast.createSuccess');
-        this.cancelar();
+        if (this.embutido && tipo.id != null) this.salvo.emit(tipo.id);
+        else this.cancelar();
       },
       error: erro => {
         this.salvando = false;
@@ -536,6 +552,9 @@ export class TipoServicoNewComponent implements OnInit {
     });
   }
 
-  cancelar() { this.router.navigate(['/tipos-servico']); }
+  cancelar() {
+    if (this.embutido) this.fechar.emit();
+    else this.router.navigate(['/tipos-servico']);
+  }
 }
 

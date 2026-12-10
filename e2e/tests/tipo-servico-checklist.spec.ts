@@ -33,6 +33,8 @@ test('edita itens compactos e salva o checklist pela barra fixa', async ({ page 
       } else {
         json = { items: [], totalElements: 0 };
       }
+    } else if (caminho.endsWith('/tipos-servico/catalogo')) {
+      json = { items: [], totalElements: 0, page: 0, size: 10, resumo: { todos: 0, comChecklist: 0, semChecklist: 0 } };
     } else if (caminho.endsWith('/fabricantes')) json = { items: [{ id: 1, nome: 'HONEYWELL' }] };
     else if (caminho.includes('/auth/me')) json = user;
     else if (caminho.includes('menu') || caminho.includes('funcionalidades')) json = menu;
@@ -78,7 +80,7 @@ test('edita itens compactos e salva o checklist pela barra fixa', async ({ page 
   await salvar.click();
   await expect(page).toHaveURL(/\/tipos-servico$/);
   expect(enviados).toEqual([{
-    nome: 'INSPEÇÃO 1800 HORAS', fabricanteId: 1,
+    nome: 'INSPEÇÃO 1800 HORAS', descricao: '', fabricanteId: 1,
     checklistObrigatorio: [
       { categoria: 'BOLETIM', descricao: 'Referência do boletim' },
       { categoria: 'DIRETRIZ', descricao: 'Referência da diretriz' }
@@ -96,9 +98,11 @@ test('inativa o tipo confirmado e remove da lista de ativos', async ({ page }) =
     if (caminho.endsWith('/tipos-servico/16') && requisicao.method() === 'DELETE') {
       ativo = false;
       json = { ...tipo, isActive: false };
-    } else if (caminho.endsWith('/tipos-servico')) {
-      expect(new URL(requisicao.url()).searchParams.get('isActive')).toBe('true');
-      json = { items: ativo ? [tipo] : [], totalElements: Number(ativo), page: 0, size: 10 };
+    } else if (caminho.endsWith('/tipos-servico/catalogo')) {
+      json = {
+        items: ativo ? [{ tipo, quantidadeOs: 0 }] : [], totalElements: Number(ativo), page: 0, size: 10,
+        resumo: { todos: Number(ativo), comChecklist: 0, semChecklist: Number(ativo) },
+      };
     } else if (caminho.includes('/auth/me')) json = user;
     else if (caminho.includes('menu') || caminho.includes('funcionalidades')) json = menu;
     else if (caminho.includes('status')) json = { needsCompletion: false, canEdit: false };
@@ -108,9 +112,47 @@ test('inativa o tipo confirmado e remove da lista de ativos', async ({ page }) =
   await page.goto('/tipos-servico');
   await page.getByRole('button', { name: 'Inativar Inspeção para inativar' }).click();
   const dialog = page.getByRole('alertdialog');
-  await dialog.getByRole('button', { name: /sim.*inativar/i }).click();
+  await dialog.getByRole('button', { name: 'Inativar', exact: true }).click();
   await expect(page.getByText(tipo.nome, { exact: true })).toHaveCount(0);
   expect(ativo).toBe(false);
+});
+
+test('cadastra uma finalidade pelo formulário sem perder o serviço em edição', async ({ page }) => {
+  const finalidades = [
+    { id: 'DOCUMENTACAO', nome: 'Documentação' },
+    { id: 'ARMAZENAMENTO', nome: 'Armazenamento' },
+  ];
+  await page.route('**/api/**', async route => {
+    const pedido = route.request();
+    const caminho = new URL(pedido.url()).pathname;
+    let json: unknown = [];
+    if (caminho.endsWith('/servicos-complementares/finalidades')) {
+      if (pedido.method() === 'POST') {
+        const finalidade = { id: 'personalizada', nome: pedido.postDataJSON().nome };
+        finalidades.push(finalidade);
+        json = finalidade;
+      } else json = finalidades;
+    } else if (caminho.includes('/auth/me')) json = user;
+    else if (caminho.includes('menu') || caminho.includes('funcionalidades')) json = menu;
+    else if (caminho.includes('status')) json = { needsCompletion: false, canEdit: false };
+    else if (caminho.includes('features')) json = { enabled: [] };
+    await route.fulfill({ json });
+  });
+  await page.goto('/servicos-complementares');
+  await page.getByRole('button', { name: 'Novo serviço' }).click();
+  const editor = page.getByRole('dialog', { name: 'Novo serviço' });
+  const nome = editor.getByLabel('Nome do serviço');
+  await nome.fill('Proteção do componente');
+  const combo = editor.getByRole('combobox', { name: /Finalidade/ });
+  await expect(combo.locator('option')).toContainText(['Sem finalidade definida', 'Documentação', 'Armazenamento']);
+  await editor.getByRole('button', { name: 'Nova finalidade' }).click();
+  const novaFinalidade = editor.getByLabel('Nome da finalidade');
+  await expect(novaFinalidade).toBeFocused();
+  await novaFinalidade.fill('Preservação especial');
+  await novaFinalidade.press('Enter');
+  await expect(combo).toHaveValue('personalizada');
+  await expect(nome).toHaveValue('Proteção do componente');
+  await expect(page).toHaveURL(/\/servicos-complementares$/);
 });
 
 test('mostra o nome e os indicadores ao editar com os itens recolhidos', async ({ page }) => {

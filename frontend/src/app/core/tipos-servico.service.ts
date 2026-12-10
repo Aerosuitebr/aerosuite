@@ -24,11 +24,25 @@ export interface ItemChecklistInspecao extends ItemObrigatorio {
 export interface TipoServico {
   id?: number;
   nome?: string;
+  descricao?: string | null;
   fabricanteId?: number | null;
   fabricanteNome?: string | null;
   compartilhado?: boolean;
   checklistObrigatorio?: ItemObrigatorio[] | null;
   [key: string]: any;
+}
+
+export interface TipoServicoCatalogoItem {
+  tipo: TipoServico;
+  quantidadeOs: number;
+}
+
+export interface TipoServicoCatalogo {
+  items: TipoServicoCatalogoItem[];
+  totalElements: number;
+  page: number;
+  size: number;
+  resumo: Record<'todos' | 'comChecklist' | 'semChecklist', number>;
 }
 
 function nomeNormalizado(nome?: string): string {
@@ -63,6 +77,11 @@ export class TipoServicoService {
     return this.http.get<Page<TipoServico>>(this.base, { params: hp });
   }
   getById(id: number) { return this.http.get<TipoServico>(`${this.base}/${id}`); }
+  catalogo(page: number, size: number, q: string, comChecklist?: boolean) {
+    const params = new HttpParams({ fromObject: { page, size, q,
+      ...(comChecklist == null ? {} : { comChecklist }) } });
+    return this.http.get<TipoServicoCatalogo>(this.base + '/catalogo', { params });
+  }
   update(id: number, body: any) { return this.http.put<TipoServico>(`${this.base}/${id}`, body); }
   delete(id: number) { return this.http.delete<TipoServico>(`${this.base}/${id}`); }
   create(body: any) { return this.http.post<TipoServico>(this.base, body); }

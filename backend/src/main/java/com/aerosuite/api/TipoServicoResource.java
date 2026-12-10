@@ -39,6 +39,14 @@ public class TipoServicoResource {
         return new PageResponse<>(result.items(), total, totalPages, page, size, sort);
     }
 
+    @GET @Path("/catalogo")
+    public TipoServicoService.Catalogo catalogo(@QueryParam("page") @DefaultValue("0") int page,
+                                                @QueryParam("size") @DefaultValue("10") int size,
+                                                @QueryParam("q") String q,
+                                                @QueryParam("comChecklist") Boolean comChecklist) {
+        return service.catalogo(page, size, q, comChecklist);
+    }
+
     @GET @Path("/{id}")
     public TipoServicoDto get(@PathParam("id") Integer id) {
         TipoServicoDto dto = service.getById(id);

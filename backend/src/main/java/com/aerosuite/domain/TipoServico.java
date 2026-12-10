@@ -12,6 +12,9 @@ public class TipoServico extends PanacheEntityBase {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     public Integer id;
     public String nome;
+
+    @Column(length = 500)
+    public String descricao;
     
     @Column(name = "tenant_id")
     public String tenantId;

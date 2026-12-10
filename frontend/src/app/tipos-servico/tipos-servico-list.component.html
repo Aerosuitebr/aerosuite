@@ -1,0 +1,177 @@
+<p-toast></p-toast>
+<main class="as-page complemento">
+  <header class="hero">
+    <div class="titulo-catalogo">
+      <h1>Tipos de Serviço</h1>
+      <app-page-help></app-page-help>
+    </div>
+    <p>Organize os tipos usados nas ordens de serviço e os checklists obrigatórios por fabricante.</p>
+    <div class="navegacao-catalogos">
+      <app-catalogo-servicos-nav></app-catalogo-servicos-nav>
+    </div>
+    <div class="metricas metricas-tipos" role="group" aria-label="Resumo de tipos de serviço" [attr.aria-busy]="carregando">
+      <button *ngFor="let opcao of filtros" type="button" [class]="'metrica metrica-' + opcao.cor"
+        [attr.aria-pressed]="filtro === opcao.id" aria-controls="catalogo-tipos"
+        [title]="opcao.id === 'todos' ? 'Mostrar todos os tipos de serviço' : 'Mostrar tipos ' + opcao.rotulo.toLowerCase()"
+        [disabled]="!catalogo || falha" (click)="filtrar(opcao.id)">
+        <span class="metrica-titulo">
+          <i [class]="'pi ' + opcao.icone" aria-hidden="true"></i>{{ opcao.titulo }}
+          <i class="pi pi-filter metrica-filtro" aria-hidden="true"></i>
+        </span>
+        <strong class="metrica-valor">{{ falha ? '—' : (catalogo?.resumo?.[opcao.id] ?? '—') }}</strong>
+      </button>
+    </div>
+  </header>
+
+  <section class="painel painel-catalogo" id="catalogo-tipos" aria-labelledby="tipos-catalogo-titulo" [attr.aria-busy]="carregando">
+    <div class="topo-catalogo">
+      <div class="secao-titulo">
+        <i class="pi pi-list" aria-hidden="true"></i>
+        <h2 id="tipos-catalogo-titulo">Catálogo</h2>
+        <span *ngIf="catalogo && !falha" class="contagem" aria-live="polite">{{ catalogo.totalElements }}</span>
+      </div>
+      <button #novo pButton type="button" class="acao-principal" icon="pi pi-plus" label="Novo tipo"
+        (click)="abrirEditor(undefined, novo)"></button>
+    </div>
+
+    <div *ngIf="!catalogo && carregando" class="area-catalogo esqueleto" role="status" aria-label="Carregando tipos de serviço">
+      <div class="esqueleto-lista" aria-hidden="true">
+        <span class="esqueleto-busca"></span><span class="esqueleto-card"></span><span class="esqueleto-card"></span>
+      </div>
+      <div class="esqueleto-ficha" aria-hidden="true">
+        <span class="esqueleto-titulo"></span><span class="esqueleto-linha"></span><span class="esqueleto-linha curta"></span>
+      </div>
+    </div>
+    <div *ngIf="falha" class="estado" role="alert">
+      <h3>O catálogo não carregou</h3>
+      <button pButton type="button" class="p-button-outlined" label="Tentar novamente" (click)="carregar()"></button>
+    </div>
+
+    <div *ngIf="catalogo && !falha" class="area-catalogo">
+      @let selecionado = detalhes;
+      <div class="navegacao">
+        <label class="busca">
+          <i class="pi pi-search" aria-hidden="true"></i>
+          <input #campoBusca type="search" aria-label="Buscar tipos de serviço" placeholder="Buscar tipos de serviço" [formControl]="busca">
+        </label>
+        <div class="filtros" role="group" aria-label="Filtrar tipos por checklist">
+          <button *ngFor="let opcao of filtros" type="button" [attr.aria-pressed]="filtro === opcao.id"
+            aria-controls="catalogo-tipos" (click)="filtrar(opcao.id)">{{ opcao.rotulo }}</button>
+        </div>
+        <p *ngIf="!catalogo.items.length && !carregando" class="sem-resultados catalogo-vazio" role="status">{{ vazio }}</p>
+        <ul #listaTipos *ngIf="catalogo.items.length" class="catalogo" aria-label="Tipos de serviço">
+          <li *ngFor="let item of catalogo.items; let indice = index">
+            <button type="button" class="servico-card" [class.selecionado]="selecionado?.tipo?.id === item.tipo.id"
+              [tabIndex]="selecionado?.tipo?.id === item.tipo.id ? 0 : -1"
+              [attr.aria-pressed]="selecionado?.tipo?.id === item.tipo.id" aria-controls="detalhes-tipo"
+              (keydown)="navegarComTeclado($event, indice, listaTipos, campoBusca)"
+              (click)="selecionar(item, painelDetalhes)">
+              <strong>{{ item.tipo.nome }}</strong>
+              <span *ngIf="item.tipo.fabricanteNome" class="trecho">{{ item.tipo.fabricanteNome }}</span>
+              <span class="card-contexto">
+                <span class="tag" [class.ativo]="item.tipo.checklistObrigatorio?.length">
+                  {{ item.tipo.checklistObrigatorio?.length ? 'Com checklist' : 'Sem checklist' }}
+                </span>
+                <span class="card-uso">{{ item.quantidadeOs }} {{ item.quantidadeOs === 1 ? 'OS associada' : 'OS associadas' }}</span>
+              </span>
+            </button>
+          </li>
+        </ul>
+        <p-paginator *ngIf="catalogo.totalElements > tamanhosPagina[0]" [first]="catalogo.page * catalogo.size"
+          [rows]="catalogo.size" [totalRecords]="catalogo.totalElements" [pageLinkSize]="3" [rowsPerPageOptions]="tamanhosPagina"
+          (onPageChange)="carregar($event.page, $event.rows)"></p-paginator>
+      </div>
+
+      <section #painelDetalhes id="detalhes-tipo" class="detalhes" tabindex="-1"
+        aria-labelledby="tipo-detalhes-titulo" [attr.aria-busy]="carregando">
+        @if (carregando) {
+          <div class="esqueleto troca-esqueleto" role="status">
+            <span class="somente-leitor" id="tipo-detalhes-titulo">Carregando detalhes dos tipos de serviço</span>
+            <div class="esqueleto-ficha" aria-hidden="true">
+              <span class="esqueleto-titulo"></span>
+              <span class="esqueleto-linha"></span>
+              <span class="esqueleto-linha curta"></span>
+            </div>
+          </div>
+        } @else {
+        @for (item of selecionado ? [selecionado] : []; track item.tipo.id) {
+          @let checklist = item.tipo.checklistObrigatorio ?? [];
+          <div class="detalhes-conteudo">
+            <header class="detalhes-topo">
+              <span class="detalhes-icone"><i class="pi pi-wrench" aria-hidden="true"></i></span>
+              <div class="detalhes-identidade">
+                <div class="detalhes-titulo">
+                  <h3 id="tipo-detalhes-titulo">{{ item.tipo.nome }}</h3>
+                  <span class="tag ativo status-tipo">Ativo</span>
+                </div>
+                <div class="detalhes-contexto">
+                  <span><i class="pi pi-list-check" aria-hidden="true"></i>{{ checklist.length ? 'Com checklist obrigatório' : 'Sem checklist' }}</span>
+                  <span><i class="pi pi-link" aria-hidden="true"></i>
+                    {{ item.quantidadeOs }} {{ item.quantidadeOs === 1 ? 'OS ativa associada' : 'OS ativas associadas' }}
+                  </span>
+                </div>
+              </div>
+            </header>
+            <div class="detalhes-corpo">
+              <div class="descricao">
+                <h4>Descrição</h4>
+                <p *ngIf="item.tipo.descricao; else descricaoVazia">{{ item.tipo.descricao }}</p>
+                <ng-template #descricaoVazia>
+                  <p class="descricao-vazia"><i class="pi pi-info-circle" aria-hidden="true"></i> Nenhuma descrição cadastrada.</p>
+                </ng-template>
+              </div>
+              <div class="informacoes">
+                <h4>Informações</h4>
+                <dl class="ficha">
+                  <div><dt>Fabricante</dt><dd>{{ item.tipo.fabricanteNome || (item.tipo.fabricanteId ? 'Fabricante ' + item.tipo.fabricanteId : 'Sem fabricante vinculado') }}</dd></div>
+                  <div><dt>Catálogo</dt><dd>{{ item.tipo.compartilhado ? 'Compartilhado' : 'Da organização' }}</dd></div>
+                  <div><dt>Itens obrigatórios</dt><dd>{{ checklist.length }}</dd></div>
+                </dl>
+              </div>
+              <div *ngIf="checklist.length" class="checklist-detalhes">
+                <h4>Checklist obrigatório</h4>
+                <ul>
+                  <li *ngFor="let exigencia of checklist">
+                    <span>{{ rotuloCategoria(exigencia.categoria) }}</span>
+                    <p>{{ exigencia.descricao }}</p>
+                  </li>
+                </ul>
+              </div>
+            </div>
+            <div class="acoes-item" role="group" aria-label="Ações do tipo de serviço">
+              <button #editar pButton type="button" class="p-button-outlined" icon="pi pi-pencil" label="Editar"
+                [attr.aria-label]="'Editar ' + item.tipo.nome" [disabled]="carregando || inativandoId != null"
+                (click)="abrirEditor(item.tipo.id, editar)"></button>
+              <div class="acoes-disponibilidade">
+                <button pButton type="button" class="p-button-text acao-desativar" icon="pi pi-pause" label="Inativar"
+                  [attr.aria-label]="'Inativar ' + item.tipo.nome" [loading]="inativandoId === item.tipo.id"
+                  [disabled]="carregando || inativandoId != null" (click)="confirmarInativacao(item.tipo)"></button>
+              </div>
+            </div>
+          </div>
+        } @empty {
+          <h3 class="sem-resultados detalhes-vazios" id="tipo-detalhes-titulo">Nenhum tipo para exibir</h3>
+        }
+        }
+      </section>
+    </div>
+  </section>
+</main>
+
+<p-confirmDialog key="inativar-tipo-servico" [style]="{ width: 'min(30rem, 92vw)' }"></p-confirmDialog>
+<p-sidebar [(visible)]="gavetaAberta" appendTo="body" position="right" [style]="{ width: 'min(43rem, 100vw)' }"
+  [blockScroll]="true" [dismissible]="false" [closeOnEscape]="false"
+  (onHide)="restaurarFoco(novo)">
+  <ng-template pTemplate="headless">
+    <div *ngIf="gavetaAberta" class="editor editor-tipo" role="dialog" aria-modal="true" aria-labelledby="tipo-editor-titulo"
+      cdkTrapFocus (keydown.escape)="fecharEditor(editor.salvando, $event)">
+      <header class="editor-topo">
+        <h2 id="tipo-editor-titulo">{{ editandoId ? 'Editar tipo de serviço' : 'Novo tipo de serviço' }}</h2>
+        <button pButton type="button" class="p-button-text p-button-icon-only" icon="pi pi-times" aria-label="Fechar editor"
+          [disabled]="editor.salvando" (click)="fecharEditor(editor.salvando)"></button>
+      </header>
+      <app-tipo-servico-new #editor [embutido]="true" [idEdicao]="editandoId"
+        (salvo)="recarregarAposSalvar($event)" (fechar)="fecharEditor()"></app-tipo-servico-new>
+    </div>
+  </ng-template>
+</p-sidebar>
