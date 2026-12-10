@@ -56,7 +56,7 @@ class ServicoComplementarFinalidadeTest {
                 .body("descricao", is("Descrição do teste"));
 
         given().auth().oauth2(token).queryParam("q", "Tipo do catálogo").queryParam("comChecklist", false)
-                .get("/api/tipos-servico/catalogo").then().statusCode(200)
+                .get("/api/tipos-servico/catalogo").then().log().ifValidationFails().statusCode(200)
                 .body("totalElements", is(1), "items[0].tipo.descricao", is("Descrição do teste"),
                         "items[0].quantidadeOs", is(0));
     }

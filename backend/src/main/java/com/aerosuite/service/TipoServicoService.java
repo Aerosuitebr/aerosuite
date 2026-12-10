@@ -90,7 +90,7 @@ public class TipoServicoService {
         size = Math.max(1, Math.min(size, 100));
         var lista = search(page, size, "nome,asc", q, true, comChecklist);
         String tenant = TipoServico.tenantAtual();
-        var parametros = Map.of("tenant", tenant);
+        Map<String, Object> parametros = Map.of("tenant", tenant);
         String ativos = TipoServico.VISIVEL + " and isActive = true";
         long todos = TipoServico.count(ativos, parametros);
         long com = TipoServico.count(ativos + " and checklistObrigatorio is not null", parametros);
